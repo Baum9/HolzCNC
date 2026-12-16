@@ -4,6 +4,8 @@ import cv2
 import numpy as np
 from PySide6.QtCore import QPointF,QRectF
 from PySide6.QtGui import QImage,QColor
+from itertools import product
+from .machine_view import draw_machine, draw_reference, machine_bed, machine_corners
 
 
 def surface(rem,ca,sa,cb,sb,scale,w,h):
@@ -51,8 +53,25 @@ def draw_material(view,p):
     ca,sa,cb,sb = cos(a),sin(a),cos(b),sin(b)
     width = abs(ca)*s.width+abs(sa)*s.height
     height = (abs(sa)*s.width+abs(ca)*s.height)*sb+s.thickness*cb
-    scale = min((view.width()-70)/width,(view.height()-106)/height)*view.zoom
-    center = QPointF(view.width()/2,view.height()/2+5)+view.pan
+    center_xyz = s.x+s.width/2, s.y+s.height/2, s.top-s.thickness/2
+    envelope = view.envelope
+    model = envelope is not None and view.show_machine
+    if model or (envelope and view.show_envelope):
+        corners = list(product((s.x, s.x+s.width), (s.y, s.y+s.height),
+                               (s.top-s.thickness, s.top)))
+        if model:
+            bed = machine_bed(envelope, s)
+            corners.extend(machine_corners(envelope, bed))
+        if view.show_envelope:
+            corners.extend(product(*envelope.bounds))
+        screen, scale, camera = view.projection(corners)
+        center = screen(center_xyz)
+        if model:
+            draw_machine(p, envelope, bed, (0, 0, 0), screen, camera, parts=(0,))
+    else:
+        scale = min((view.width()-70)/width,(view.height()-106)/height)*view.zoom
+        center = QPointF(view.width()/2,view.height()/2+5)+view.pan
+
     density = min(scale,720/max(width,height,s.width,s.height))
     w,h = int(width*density)+4,int(height*density)+4
     key = (rem.revision,view.yaw,view.pitch,w,h,density)
@@ -63,13 +82,22 @@ def draw_material(view,p):
         view.deepest = float(rem.depth.max())
     factor = scale/density
     p.drawImage(QRectF(center.x()-w*factor/2,center.y()-h*factor/2,w*factor,h*factor),view.material_image)
-    if view.tool and view.sim.index<len(view.sim.moves):
+    if envelope and view.show_envelope:
+        view.draw_envelope(p, screen)
+    if model:
+        p.save()
+        p.setOpacity(.84)
+        draw_machine(p, envelope, bed, view.machine_position(bed), screen, camera, parts=(1, 2, 3))
+        p.restore()
+    if view.tool and view.cutter and view.sim.index<len(view.sim.moves):
         x,y,z = view.sim.position
         x -= s.x+s.width/2
         y -= s.y+s.height/2
         z -= s.top-s.thickness/2
         tip = center+QPointF(x*ca+y*sa,(x*sa-y*ca)*sb-z*cb)*scale
         view.draw_cutter(p,tip,scale,sb,cb)
+    if envelope and (model or view.show_envelope):
+        draw_reference(p, envelope, screen)
     p.setPen(QColor("#deebfa"))
     p.drawText(14,24,f"Rohteil   {s.width:g} × {s.height:g} × {s.thickness:g} mm    ·    Raster {max(rem.dx,rem.dy):.3f} mm")
     p.setPen(QColor("#55dfbf"))

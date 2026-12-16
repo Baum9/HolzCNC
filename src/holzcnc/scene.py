@@ -1,28 +1,35 @@
+from itertools import product
 from math import cos, sin, radians
 from PySide6.QtCore import QPointF, Qt, Signal
 from PySide6.QtGui import QColor, QPainter, QPen, QPolygonF, QPixmap
 from PySide6.QtWidgets import QWidget
+from .machine_view import draw_machine, draw_reference, machine_bed, machine_corners, parked_position
 
 
 class View(QWidget):
     cutter = None
+    envelope = None
+    machine_stock = None
+    show_envelope = False
     material_mode = False
     material_key = None
     rotated = Signal()
     presets = {"ISO": (-35, 32), "XY": (0, 90), "XZ": (0, 0), "YZ": (90, 0)}
 
-    def __init__(self):
+    def __init__(self, machine_only=False):
         super().__init__()
         self.sim = None
+        self.machine_only = machine_only
+        self.show_machine = True
         self.stock = True
         self.tool = True
         self.set_plane("ISO")
 
     def set_plane(self, name):
+        self.plane = name
         if name in self.presets:
             self.yaw, self.pitch = self.presets[name]
-        self.plane = name
-        self.fit()
+            self.fit()
 
     def fit(self):
         self.zoom = 1.
@@ -32,7 +39,7 @@ class View(QWidget):
     def set_job(self, sim):
         self.cache_key = None
         self.sim = sim
-        self.path = [sim.moves[0].start] + [move.end for move in sim.moves]
+        self.path = [sim.position] + [move.end for move in sim.moves]
         x, y, z = zip(*self.path)
         self.zrange = min(z), max(z)
         self.span = max(30, max(x)-min(x), max(y)-min(y), max(z)-min(z))
@@ -67,7 +74,15 @@ class View(QWidget):
     def paintEvent(self, event):
         p = QPainter(self)
         p.fillRect(self.rect(), QColor("#101a25"))
-        if self.material_mode:
+        if self.machine_only and self.envelope:
+            p.setRenderHint(QPainter.Antialiasing)
+            bed = machine_bed(self.envelope, self.machine_stock)
+            screen, _, camera = self.projection(machine_corners(self.envelope, bed))
+            draw_machine(p, self.envelope, bed, self.machine_position(bed), screen, camera)
+            draw_reference(p, self.envelope, screen)
+            p.setPen(QColor("#cad9e8"))
+            p.drawText(16, 25, f"{self.plane}   /   Maschinenmodell")
+        elif self.material_mode:
             from .material_view import draw_material
             p.setRenderHint(QPainter.Antialiasing)
             p.setRenderHint(QPainter.SmoothPixmapTransform)
@@ -76,32 +91,67 @@ class View(QWidget):
             self.draw(p)
         p.end()
 
+    def projection(self, corners):
+        a, b = radians(self.yaw), radians(self.pitch)
+        ca, sa, cb, sb = cos(a), sin(a), cos(b), sin(b)
+
+        def project(pt):
+            x, y, z = pt
+            return QPointF(x*ca+y*sa, (x*sa-y*ca)*sb-z*cb)
+
+        points = [project(pt) for pt in corners]
+        xs, ys = [q.x() for q in points], [q.y() for q in points]
+        scale = self.zoom * min((self.width()-60)/max(1, max(xs)-min(xs)),
+                                (self.height()-80)/max(1, max(ys)-min(ys)))
+        origin = QPointF(self.width()/2, self.height()/2) + self.pan
+        origin -= QPointF((min(xs)+max(xs))/2, (min(ys)+max(ys))/2)*scale
+
+        def screen(pt):
+            return origin + project(pt)*scale
+
+        return screen, scale, (sa*cb, -ca*cb, sb)
+
+    def machine_position(self, bed):
+        if self.sim and (self.sim.moves or self.sim.manual):
+            return self.sim.position
+        return parked_position(self.envelope, bed)
+
+    def draw_envelope(self, painter, screen):
+        pen = QPen(QColor("#d2a65e"), 1, Qt.DashLine)
+        painter.setPen(pen)
+        for axis in range(3):
+            other = [i for i in range(3) if i != axis]
+            for pair in product(*(self.envelope.bounds[i] for i in other)):
+                a = [0., 0., 0.]
+                for i, value in zip(other, pair):
+                    a[i] = value
+                b = a.copy()
+                a[axis], b[axis] = self.envelope.bounds[axis]
+                painter.drawLine(screen(a), screen(b))
+
     def draw(self, p):
         p.setRenderHint(QPainter.Antialiasing)
         a, b = radians(self.yaw), radians(self.pitch)
         ca, sa, cb, sb = cos(a), sin(a), cos(b), sin(b)
         x0, y0, x1, y1 = self.bounds
         u = self.span
-
-
-        def project(pt):
-            x, y, z = pt
-            return QPointF(x*ca+y*sa, (x*sa-y*ca)*sb-z*cb)
-
-        # Fit a bounding box that includes the stock, table and cutter.
         margin = .19*u
         zs = self.zrange
-        corners = [project((x,y,z)) for x in (x0-margin,x1+margin)
-                   for y in (y0-margin,y1+margin)
-                   for z in (min(-.2*u,min(zs)),max(zs)+.3*u)]
-        xs, ys = [q.x() for q in corners], [q.y() for q in corners]
-        scale = self.zoom * min((self.width()-60)/(max(xs)-min(xs)),
-                                (self.height()-80)/(max(ys)-min(ys)))
-        origin = QPointF(self.width()/2,self.height()/2) + self.pan
-        origin -= QPointF((min(xs)+max(xs))/2,(min(ys)+max(ys))/2)*scale
-
-        def screen(pt):
-            return origin + project(pt)*scale
+        corners = list(product((x0-margin, x1+margin), (y0-margin, y1+margin),
+                               (min(-.2*u, min(zs)), max(zs)+.3*u)))
+        stock = self.removal.stock if self.stock and hasattr(self, "removal") else None
+        if stock:
+            corners.extend(product((stock.x, stock.x + stock.width),
+                                   (stock.y, stock.y + stock.height),
+                                   (stock.top - stock.thickness, stock.top)))
+        envelope = self.envelope
+        model = envelope is not None and self.show_machine
+        if self.show_envelope and envelope:
+            corners.extend(product(*envelope.bounds))
+        if model:
+            bed = machine_bed(envelope, self.removal.stock)
+            corners.extend(machine_corners(envelope, bed))
+        screen, scale, camera = self.projection(corners)
 
         def line(a, b, color, width=1, dash=False):
             pen = QPen(QColor(color),width)
@@ -110,8 +160,12 @@ class View(QWidget):
             p.setPen(pen)
             p.drawLine(a,b)
 
-        def slab(pad, top, bottom, colors):
-            ring = [(x0-pad,y0-pad),(x1+pad,y0-pad),(x1+pad,y1+pad),(x0-pad,y1+pad)]
+        def draw_stock(stock):
+            x, y = stock.x, stock.y
+            right, back = x + stock.width, y + stock.height
+            top, bottom = stock.top, stock.top - stock.thickness
+            ring = [(x, y), (right, y), (right, back), (x, back)]
+            colors = ("#785a40", "#58402e", "#463426")
             def face(points, color):
                 p.setPen(QPen(QColor("#162536"),1))
                 p.setBrush(QColor(color))
@@ -123,7 +177,9 @@ class View(QWidget):
             face([(*v,top if sb >= 0 else bottom) for v in ring],colors[0])
 
         key = (self.size(), self.yaw, self.pitch, self.zoom, self.pan.x(),
-               self.pan.y(), self.stock, self.devicePixelRatioF())
+               self.pan.y(), self.stock, self.devicePixelRatioF(),
+               self.show_envelope, self.show_machine, self.envelope,
+               self.removal.stock if model else None, stock)
         canvas = p
         if key != self.cache_key or self.painted > self.sim.index:
             ratio = self.devicePixelRatioF()
@@ -132,14 +188,13 @@ class View(QWidget):
             self.layer.fill(QColor("#101a25"))
             p = QPainter(self.layer)
             p.setRenderHint(QPainter.Antialiasing)
-            if self.stock:
-                slab(margin,-.14*u,-.2*u,("#354c60","#263849","#213143"))
-                if sb > 0:
-                    for k in range(1,14):
-                        x = x0-margin+(x1-x0+2*margin)*k/14
-                        line(screen((x,y0-margin,-.14*u)),screen((x,y1+margin,-.14*u)),"#1d3042",2)
-                slab(.075*u,0,-.14*u,("#785a40","#58402e","#463426"))
-    
+            if model:
+                draw_machine(p, envelope, bed, (0, 0, 0), screen, camera, parts=(0,))
+            if stock:
+                draw_stock(stock)
+
+            if envelope and self.show_envelope:
+                self.draw_envelope(p, screen)
             self.pts = [screen(pt) for pt in self.path]
             for i, move in enumerate(self.sim.moves):
                 line(self.pts[i],self.pts[i+1],"#ffb85c" if move.rapid else "#99ceff",2,move.rapid)
@@ -157,11 +212,26 @@ class View(QWidget):
             p.end()
         p = canvas
         p.drawPixmap(0,0,self.layer)
+        if model:
+            # The translucent overlay keeps the toolpath readable through the portal.
+            p.save()
+            p.setOpacity(.84)
+            position = self.machine_position(bed)
+            draw_machine(p, envelope, bed, position, screen, camera, parts=(1, 2, 3))
+            p.restore()
+        if envelope and (model or self.show_envelope):
+            draw_reference(p, envelope, screen)
+        if not self.sim.moves and not self.sim.manual:
+            return
+
         tip = screen(self.sim.position)
         if not self.sim.manual and self.sim.local:
             line(pts[self.sim.index],tip,"#40e1bd",3)
         if self.tool and self.cutter:
             self.draw_cutter(p,tip,scale,sb,cb)
+        elif self.tool and model:
+            x, y, z = self.sim.position
+            line(tip, screen((x, y, z+13)), "#dce8f5", 2)
         elif self.tool:
             x,y,z = self.sim.position
             neck = screen((x,y,z+.13*u))
@@ -176,7 +246,7 @@ class View(QWidget):
         anchor = QPointF(53,self.height()-55)
         for axis, vector, color in zip("XYZ",[(1,0,0),(0,1,0),(0,0,1)],
                                        ["#ff907a","#55dfbf","#82bcff"]):
-            d = project(vector)
+            d = (screen(vector) - screen((0, 0, 0))) / scale
             if d.manhattanLength() > .15:
                 line(anchor,anchor+d*27,color,2)
                 p.drawText(anchor+d*38+QPointF(-4,5),axis)

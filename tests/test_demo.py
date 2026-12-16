@@ -41,6 +41,8 @@ def test_window(tmp_path):
     win = Window(ROOT)
     win.show()
     app.processEvents()
+    assert win.sim.moves == [] and not win.play.isEnabled()
+    win.load(ROOT / "examples/DEMO_80x50.NC")
     win.play.click()
     assert win.timer.isActive()
     for plane in ("ISO","XY","XZ","YZ"):

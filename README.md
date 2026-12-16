@@ -1,70 +1,53 @@
 # HolzCNC 0.7 · Windows-Simulator
 
-Start.cmd im Projektordner doppelklicken. Die mitgelieferte Demo zeigt ein Rechteck
-von 80 × 50 mm. Über **Programmierung → NC öffnen** lässt sich auch **examples/BOGEN.NC** laden.
-Diese zweite Demo zeigt abgerundete Ecken, einen Vollkreis und eine Verweilzeit.
-Beide Dateien sind selbst erstellte Beispiele für die Simulation.
+Start.cmd im Projektordner doppelklicken. HolzCNC startet ohne geladenes Programm.
+Ein eigenes Projekt öffnen, einen Fräsjob anlegen oder unter **Programmierung → NC-Programm → NC öffnen**
+eine bestehende Bahn laden. Die Dateien unter `examples` dienen als Testdaten.
 
-## Die drei Arbeitsbereiche
+## Einen Fräsjob anlegen
 
-Oben den Bereich wählen. Die 3D-Ansicht und die Wiedergabeleiste bleiben sichtbar.
-Der Wechsel ändert weder die Kameraposition noch den Jobplan oder die laufende Simulation.
+1. Unter **Elemente** eine Linie zeichnen oder ein Bild oder 3D-Modell laden.
+2. Das gewünschte Element anklicken und **Fräsjob erstellen** wählen. Ohne vorausgewähltes Element öffnet sich die Elementauswahl.
+3. Je nach Element Werkzeug, Strategie, Tiefe und Vorschübe einstellen. Der Job erscheint in der Jobliste.
+4. **Übernehmen und zur Simulation** öffnet die berechnete Bahn. Mit **Start** die Simulation abspielen.
+
+Unter **Programmierung → Fräsjobs** findest du die Jobliste und die
+Werkzeugbibliothek. In der Jobliste lassen sich Jobs umsortieren und bearbeiten.
+**+ Fräsjob** erlaubt eine Mehrfachauswahl. **Projekt öffnen** und **Speichern**
+stehen im Fensterkopf.
+
+In **Programmierung** wechselst du zwischen **Geometrie (XY)** und
+**Programmvorschau**. Die XY-Ansicht teilt sich Auswahl und Kamera mit **Elemente**.
+Die Programmvorschau teilt sich Blickrichtung, Werkzeugbahn, Materialabtrag und
+Zeitposition mit **Simulation**. Ein Doppelklick in der Fräsjobliste öffnet den Job
+zum Bearbeiten.
+
+Das 3D-Modell der STEP-FOUR Basic 540-16 orientiert sich am Farbfoto auf dem
+Deckblatt der Montageanleitung. Die Gehäusemaße sind angenähert. In Simulation und
+Programmvorschau folgen Portal und Spindel der simulierten Position. Über
+**Maschine** unterhalb der Vorschau wechselst du zur Nahansicht von Bahn oder
+Rohteil. In der XY-Geometrie lässt sich der Maschinenhintergrund separat ausblenden.
+
+## Arbeitsbereiche
 
 | Bereich | Tastenkürzel | Funktionen |
 |---|---|---|
-| Maschine | Alt+1 | Maschinenprofil, Koordinaten, Handbetrieb, Werkzeugbibliothek |
-| Modelle | Alt+2 | Bilder und 3D-Modelle hinzufügen oder bearbeiten, Rohteil einrichten und Abtragsdemo laden |
-| Programmierung | Alt+3 | Jobplan, NC-Dateien, G-Code und Prüfbericht |
-
-**Programmierung** ist beim Start aktiv. Über der Ansicht lassen sich Werkzeugbahn,
-Materialabtrag und Blickrichtung wählen. Unten befinden sich Wiedergabe, Tempo und Zeitachse.
-
-![Programmierung](programming.png)
-
-**Modelle** zeigt die Bild- und Reliefjobs des bearbeitbaren Plans mit ihren Jobnummern.
-Ein Doppelklick öffnet die Vorlage. Übernehmen ersetzt diesen Job an derselben Stelle
-und berechnet die Simulation von vorn. Ein separat geöffnetes NC-Programm verändert
-den gespeicherten Jobplan im Arbeitsspeicher nicht. Rohteil einrichten bezieht sich
-auf die aktuelle Simulation und wechselt nach dem Übernehmen zur Abtragsansicht.
-
-![Modelle](models.png)
-
-**Maschine** zeigt die simulierten Koordinaten. Für den Handbetrieb zunächst zurücksetzen.
-
-![Maschine](machine.png)
+| Maschine | Alt+1 | 3D-Maschinenmodell, Maschinenprofil, Arbeitsraum und Werkstücknullpunkt |
+| Programmierung | Alt+2 | Fräsjobs und NC-Code neben der Arbeitsansicht |
+| Simulation | Alt+3 | Koordinaten, Handbetrieb, Werkzeugbahn, Materialabtrag, Prüfbericht und Wiedergabe |
+| Elemente | Alt+4 | Geometrie, Gruppen und XYZ-Positionen |
 
 ## Jobplan
 
-**Programmierung → Jobplan öffnen → Plan öffnen → examples/Beispiel.holzcnc → Plan übernehmen → Start**
-zeigt eine Bildkontur, wartet bei „Kontur prüfen“ auf **Weiter**, bearbeitet das
-um 95 mm in X verschobene Relief und wartet zum Schluss drei Sekunden.
-
-![Jobliste](plan.png)
-
-- **Jobplan öffnen** oder **Jobplan bearbeiten** öffnet den bearbeitbaren Plan. **Neu** leert die Liste im Dialog.
-  **Abbrechen** verwirft Änderungen seit dem Öffnen. **Plan übernehmen** stellt
-  die gemeinsame Simulation an den Anfang und passt das Rohteil neu an.
-- **+ Bild**, **+ 3D-Relief** und **+ NC** hängen Jobs unten an. Über **Hoch** und
-  **Runter** die Reihenfolge festlegen. Doppelklick öffnet die Bearbeitung.
-  **Kopieren** hängt eine unabhängige Kopie an. Der aktive Job erscheint unter der Ansicht.
-- **+ Stopp** wartet beim Abspielen auf **Weiter**. Den Hinweis per Doppelklick ändern.
-  **+ Zeitpause** wartet die gewünschte Anzahl simulierter Sekunden. Zeitraffer gilt
-  auch für Zeitpausen. Die Zeitleiste und **Endzustand** springen über Stopps hinweg.
-- **Speichern** im Jobplan schreibt eine .holzcnc-Datei mit Parametern, Bahnen und
-  Quellpfaden. Zum Neuberechnen werden die Originalbilder oder Modelle benötigt.
-  **Programmierung → NC speichern** exportiert nur die berechnete .nc-Datei.
-  Rohteileinstellungen sind nicht Bestandteil des Plans.
-- **Programmierung → NC öffnen** zeigt einzeln geladene Programme unabhängig vom Plan.
-  **Jobplan → + NC** übernimmt bestehende Programme in den Plan. Sie behalten ihre
-  programmierten Drehzahlen und Vorschübe. Doppelklick ändert ihren Namen.
-  Beim Zusammenfügen werden NC-Bewegungen ab XYZ 0 separat ausgewertet, Bögen
-  segmentiert und Koordinaten in absolute Millimeter übertragen. Ohne Werkzeugangabe
-  verwendet der NC-Job T0 als Platzhalter. Jeder NC-Job fährt zum simulierten Ursprung.
-  Das ist eine Offline-Vorschau, keine Maschinenfreigabe.
+Fräsjobs werden von oben nach unten bearbeitet. Über **Weitere Schritte**
+lassen sich vorhandene NC-Dateien, Programmstopps und Zeitpausen einfügen.
+Ein Doppelklick öffnet den ausgewählten Job. **Speichern** im Fensterkopf speichert
+Elemente samt Jobplan. **Berechnete Bahn speichern** im Reiter **NC-Programm** speichert die
+berechnete Simulationsbahn als NC-Datei.
 
 ### Einstellungen pro Bild und Relief
 
-Im Reiter **Geometrie** Werkzeug und Vorlage einstellen. Unter **Bearbeitung** Drehzahl,
+Im Reiter **Elemente** Werkzeug und Vorlage einstellen. Unter **Bearbeitung** Drehzahl,
 Vorschub, Eintauchvorschub, Rückzug und Versatz in X/Y/Z wählen. Die Vorschau bleibt lokal.
 Die gemeinsame Simulation zeigt die verschobenen Bahnen. Für die Verbindungen und
 Rückzüge nutzt der Plan die höchste angeforderte Rückzugsebene aller Jobs.
@@ -83,12 +66,9 @@ Rückzüge nutzt der Plan die höchste angeforderte Rückzugsebene aller Jobs.
 
 ## Materialabtrag
 
-**Modelle → Abtragsdemo laden** lädt `examples/ABTRAG.NC`. **Start** zeigt den
-laufenden Schnitt. **Endzustand** springt direkt zum Ergebnis. Die Demo verwendet
-T01, T02 und T04 aus der aktuellen Bibliothek. Mit den Beispielwerkzeugen entstehen
-eine flache Nut, ein gerundeter Ring und eine V-Gravur.
-
-![Simulierter Schnitt](top.png)
+**Simulation → Materialabtrag anzeigen** wechselt für die aktuell geladene Bahn
+zur Materialansicht. **Start** spielt die Bearbeitung ab, **Endzustand** zeigt das
+Ergebnis direkt.
 
 Bei eigenen NC-Dateien, Bildbahnen oder Reliefs oberhalb der 3D-Ansicht von **Werkzeugbahn**
 auf **Materialabtrag** wechseln. Der aktuelle Zeitpunkt bleibt erhalten.
@@ -96,13 +76,12 @@ Die Ansicht lässt sich drehen, verschieben und zoomen. **XY** zeigt das Werkst�
 von oben. Die Zeitleiste erlaubt den Vergleich verschiedener Zeitpunkte.
 **Zurücksetzen** stellt das unberührte Rohteil wieder her.
 
-![Endzustand der Demo](removal.png)
+![Beispiel für Materialabtrag](removal.png)
 
-**Modelle → Rohteil einrichten** legt Breite, Länge, Dicke, linke und untere Kante sowie Oberkante Z
-in Programmkoordinaten fest. Beim Laden wird ein neues Rohteil um die Bahn gelegt.
+**Programmierung → Rohteil einrichten** legt ein Rohteilelement im Projekt an.
+Ohne Rohteilelement bestimmt die Simulation die Abmessungen aus der geladenen Bahn.
 Die Oberkante ist standardmäßig Z = 0. Eine Bahn auf Z = 0 hinterlässt dann keinen
-Abtrag. Die Rohteileinstellungen gelten nur für das aktuelle Programm im Speicher.
-Bei unbekannten oder fehlenden T-Nummern gilt das im Dialog wählbare Ersatzwerkzeug,
+Abtrag. Bei unbekannten oder fehlenden T-Nummern gilt das im Dialog wählbare Ersatzwerkzeug,
 anfangs der erste Bibliothekseintrag.
 
 Das Höhenraster hat 192, 384 oder 768 Zellen auf der längsten Seite. Höhere Auflösung
@@ -117,6 +96,15 @@ Alle Vorschubbewegungen gelten als Schnitte, auch ohne M3. Eilgang, Verweilzeit
 und Handbetrieb tragen kein Material ab. Die Simulation bildet die Schneidengeometrie
 in vertikaler Ausrichtung ab. Hinterschneidungen, abgelöste Teile, Halter, Spannmittel
 und Kollisionen werden nicht simuliert.
+
+## XpertLINK untersuchen
+
+[XpertMILL-Befunde und Eingangsprotokoll](XpertMILL-Befunde.md) mit Rampenanzeige, Treiberbestand, X-Korrektur und Parametervergleich.
+
+**Maschine → XpertLINK · Offline-Analyse** sammelt Treiber-, Rampen- und Maschinenexporte
+und vergleicht USB-Mitschnitte von VirtualBox oder USBPcap. Der [Versuchsplan](XpertLINK.md)
+beschreibt die Aufnahme mit der XP-VM, Zeitfenster und die Auswertung einer Funktion.
+HolzCNC arbeitet dabei ausschließlich mit Dateien.
 
 ## Maschinendaten der STEP-FOUR
 
@@ -270,3 +258,50 @@ python -m venv .venv
 ~~~
 
 Alternativ mit uv über uv run main.py und uv run pytest.
+
+## Geometrie organisieren
+
+Der Bereich **Elemente** (Alt+4) zeigt rechts eine Elementtabelle mit Symbol und XYZ-Position in Millimetern sowie links die XY-Ansicht. Linien und STL-/OBJ-Modelle werden unter **Programmierung ? Vorlagen** hinzugef?gt; dort lassen sich Geometriearbeitsr?ume auch ?ffnen und speichern. Beim Zeichnen zwei Punkte in der XY-Ansicht anklicken. Einzelne Elemente in der Liste ausw?hlen oder in der Ansicht anklicken und mit der linken Maustaste verschieben. Rechts ziehen verschiebt die Ansicht, das Mausrad zoomt.
+
+Ein Rechtsklick in der Elementtabelle ?ffnet die Gruppen- und Verwaltungsfunktionen. Elemente lassen sich per Drag-and-drop auf eine Gruppe ziehen oder ?ber **Aus Gruppe l?sen** wieder herausnehmen. Gruppen sind eine Ebene tief. Die Position eines einzelnen Elements oder einer Gruppe kann in der Tabelle per Doppelklick ge?ndert werden. Eine Gruppe hat eine gemeinsame Position; ihre Elemente behalten beim Verschieben ihre Abst?nde. Auch beim Ziehen eines Gruppenelements bewegt sich die gesamte Gruppe. Die Ansicht zeigt die XY-Draufsicht, die Z-Position steht in der Tabelle.
+
+**Geometrie speichern/?ffnen** verwendet eine eigenst?ndige `.holzgeo`-Datei und speichert die importierte Netzgeometrie mit. Das ?ffnen ersetzt den aktuellen Geometriearbeitsraum nach R?ckfrage. Die Elemente sind derzeit unabh?ngig von Jobplan, Fr?sbahnen, NC-Ausgabe und Simulation: Verschieben oder Gruppieren ver?ndert keine Bearbeitung. Gro?e Netze ?ber 50.000 Dreiecken werden nicht importiert.
+
+## Gemeinsames Projekt und Maschinenarbeitsraum
+
+Unter **Geometrie** in der oberen Leiste lassen sich Linien erstellen und Bilder sowie STL-/OBJ-Netze als Elemente laden. Die Elementliste in **Elemente** zeigt Typ und Position. Unter **Linien verbinden** lassen sich Linien einer geschlossenen, ebenen Kontur auswählen. Daraus entsteht eine Fläche als separates Element. Die Quelllinien bleiben erhalten.
+
+Unter **Fräsjobs → + Elementjob** lassen sich mehrere Elemente auswählen. Linien und Flächen können zusammen abgefahren werden. Bilder werden als Konturen oder Schraffur bearbeitet, 3D-Netze als Reliefs. Bilder und 3D-Netze verwenden je Typ eigene Jobs. Die Maße eines Bilds in der Arbeitsfläche bestimmen seine Bearbeitungsbreite. Die Bildbreite lässt sich im Kontextmenü der Elementliste einstellen. Ein Relief verwendet die im Job eingestellte Orientierung und Größe. Die Vorschau im Bearbeitungsdialog zeigt das erste gewählte Element, die Simulation den gesamten Job. Nach Positionsänderungen oder Entfernen eines Elements zeigt der Jobplan an, welche Jobs neu berechnet werden müssen. Dazu den Job bearbeiten und erneut übernehmen.
+
+Beim Laden alter `.holzcnc`-Pläne werden erreichbare Bild- und Modellquellen in Elemente umgewandelt. Ihre zuvor berechneten Bahnen bleiben erhalten. Bei fehlenden oder unlesbaren Quellen bleibt der bisherige Job verwendbar und kann unter **Alte Vorlagen** bearbeitet werden. Speichern als `.holzprojekt` sichert Elementgeometrie, Rohteil, Jobs, Werkzeuge, Verfahrwege und Werkstücknullpunkt gemeinsam.
+
+Unter **Maschine → Arbeitsraum und Nullpunkt** lassen sich die Verfahrwege und die Lage des Werkstücknullpunkts ab dem Maschinenminimum einstellen. **Elemente** zeigt die XY-Grenzen, **Simulation → Arbeitsraum** das Begrenzungsvolumen in der Werkzeugbahnansicht. Der Prüfbericht vergleicht die simulierten Bewegungen mit diesem Projektmodell. Ohne gesetzten Werkstücknullpunkt vergleicht er nur die Bahnspanne mit den Verfahrwegen. Die Standardeinstellung stammt aus dem XP-Profil (510 × 308 × 70 mm). Maschinenbezug und tatsächlicher Verfahrbereich sind vor Ort zu bestätigen.
+
+## Rohteil als Projektelement
+
+Unter **Geometrie → Rohteil einrichten** ein rechteckiges Rohteil anlegen oder bearbeiten. X und Y bezeichnen die Ecke mit den kleinsten Koordinaten, Z die Oberkante. Breite und Länge gehen in positive Achsrichtung, die Dicke reicht unter die Oberkante. Der Geometriearbeitsraum zeigt die Grundfläche, und die XYZ-Spalten der Elementliste erlauben das Verschieben.
+
+Jedes Projekt kann ein Rohteil enthalten. Position, Abmessungen und Rasterauflösung werden mit den Elementen in der Projektdatei gespeichert. Der Materialabtrag verwendet dieses Rohteil auch beim Laden einer neuen Bahn. Ohne Rohteilelement bestimmt die Simulation das Rohteil aus der Bahn.
+
+### 3D-Außenkontur
+
+Ein 3D-Modell auswählen und einen Fräsjob erstellen. Unter **Strategie** die
+**Außenkontur (XY)** wählen. Sie folgt der Silhouette des Modells in der
+Draufsicht mit Abstand um den Werkzeugradius. Innenlöcher bleiben ausgespart.
+
+Unter **Zustellung** legt **Gesamttiefe ab Z0** den tiefsten Schnitt fest.
+Die **Zustelltiefe je Durchgang** begrenzt den Schritt zwischen Z-Ebenen.
+Die **seitliche Bearbeitungsbreite** bestimmt, wie weit die erste Bahn
+zusätzlich außen liegt. Die **Zustellbreite XY** begrenzt die Schritte
+von dort nach innen. Bei seitlicher Breite 0 entsteht je Z-Ebene eine
+Konturbahn. Die erste Bahn pro Ebene kann je nach Rohteil noch mit voller
+Werkzeugbreite eingreifen. Die Simulation zeigt den geometrischen Abtrag,
+die Werkzeuglast hängt vom Eingriff und Material ab.
+
+## Bahn an XpertMILL übergeben
+
+**Für XpertMILL bereitstellen** im Reiter **NC-Programm** exportiert die geladene NC-Bahn oder den berechneten Jobplan. Der Dialog schlägt den Ordner **XpertMILL-Import** vor. Der Export verwendet ASCII und Windows-Zeilenenden, entfernt Kommentare und vergleicht die Bewegungen im ursprünglichen und im aufbereiteten NC-Text mit dem HolzCNC-Parser.
+
+In der VM **STEP-FOUR Windows XP 32 Bit** ist dieser Ordner als schreibgeschützte VirtualBox-Freigabe **HOLZCNC** eingerichtet. Im XP-Explorer den Pfad **\\VBOXSVR\HOLZCNC** öffnen. Dafür benötigt XP die VirtualBox-Gasterweiterungen. In XpertMILL den G-Code-Import auswählen und die NC-Datei aus der Freigabe lesen. Ein bearbeitetes XpertMILL-Projekt auf dem XP-Laufwerk speichern.
+
+Für den ersten Importvergleich enthält **PRUEFUNG.NC** eine rechteckige Bahn von 10 × 5 mm. Die Kontur beginnt bei X 2 / Y 3, verläuft auf Z −0,5 mm und endet mit Rückzug auf Z +5 mm. Eintauchvorschub 120 mm/min, Konturvorschub 300 mm/min. Die Anzeige nach dem Import mit diesen Werten vergleichen. Der Test deckt lineare Bewegungen ab. Werkzeugwechsel, Stopps, Verweilzeiten und die Übernahme von Vorschüben des jeweiligen Produktionsauftrags müssen im installierten Importfilter geprüft werden. Der reale Lauf erfolgt nach Prüfung von Werkzeug, Werkstücknullpunkt und Bahn durch den Bediener in XpertMILL.

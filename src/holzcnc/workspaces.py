@@ -2,8 +2,8 @@
 from PySide6.QtCore import Qt
 from PySide6.QtWidgets import (
     QButtonGroup, QCheckBox, QComboBox, QFrame, QGridLayout, QHBoxLayout,
-    QLabel, QListWidget, QProgressBar, QPushButton, QScrollArea, QSizePolicy, QSlider,
-    QStackedWidget, QVBoxLayout, QWidget,
+    QLabel, QListWidget, QProgressBar, QPushButton, QSizePolicy, QSlider,
+    QStackedWidget, QTabWidget, QVBoxLayout, QWidget,
 )
 from .scene import View
 
@@ -14,7 +14,7 @@ QFrame#card {background:#182633; border:1px solid #293c4c; border-radius:10px}
 QFrame#card QLabel, QFrame#card QCheckBox {background:transparent}
 QPushButton {padding:8px 12px}
 QPushButton:pressed {background:#32485c}
-QPushButton#nav {background:transparent; color:#b3c5d5; font-weight:600; padding:10px 20px}
+QPushButton#nav {background:transparent; color:#b3c5d5; font-weight:600; padding:9px 14px}
 QPushButton#nav:hover {background:#243647}
 QPushButton#nav:checked {background:#204440; color:#70ecd2}
 QPushButton#accent:disabled {background:#2c424a; color:#9bb2b8}
@@ -68,17 +68,9 @@ def card(parent,stretch=0):
     return layout
 
 
-def page(win,scroll=False):
+def page(win):
     widget = QWidget()
-    if scroll:
-        viewport = QScrollArea()
-        viewport.setWidgetResizable(True)
-        viewport.setFrameShape(QFrame.NoFrame)
-        viewport.setHorizontalScrollBarPolicy(Qt.ScrollBarAlwaysOff)
-        viewport.setWidget(widget)
-        win.pages.addWidget(viewport)
-    else:
-        win.pages.addWidget(widget)
+    win.pages.addWidget(widget)
     layout = QVBoxLayout(widget)
     layout.setContentsMargins(2,2,2,2)
     layout.setSpacing(10)
@@ -86,12 +78,47 @@ def page(win,scroll=False):
 
 
 def machine(win):
-    panel = page(win,scroll=True)
-    panel.setSpacing(4)
-    label(panel,"MASCHINENPROFIL","section")
-    label(panel,win.profile["machine"]["name"],"file")
+    layout = page(win)
+    body = row(layout)
+    layout.setStretch(0, 1)
+    model = card(body, 1)
+    head = row(model)
+    label(head, win.profile["machine"]["name"], "file")
+    head.addStretch()
+    win.machine_view = View(machine_only=True)
+    view_controls(head, win.machine_view)
+    model.addWidget(win.machine_view, 1)
+
+    panel = card(body)
+    panel.parentWidget().setMaximumWidth(335)
     if "vm" in win.profile:
-        button(panel,"Maschinendaten",win.show_machine)
+        button(panel, "Maschinendaten …", win.show_machine)
+    button(panel, "Arbeitsraum und Nullpunkt …", win.edit_machine_envelope)
+    if win.profile.get("hardware", {}).get("adapter") == "XpertLINK":
+        from .live_monitor import LivePanel
+        from .xpert_dialog import XpertDialog
+        label(panel, "LIVE-POSITION", "section")
+        panel.addWidget(LivePanel(win))
+        button(panel, "USB-Diagnose …", lambda: XpertDialog(win).exec())
+    panel.addStretch()
+
+
+def simulation(win):
+    layout = page(win)
+    body = row(layout)
+    layout.setStretch(0,1)
+    win.sim_scene_host = QVBoxLayout()
+    body.addLayout(win.sim_scene_host, 1)
+    win.scene_card = QFrame(objectName="card")
+    win.sim_scene_host.addWidget(win.scene_card)
+    scene_layout = QVBoxLayout(win.scene_card)
+    scene_layout.setContentsMargins(14, 12, 14, 12)
+    scene_layout.setSpacing(10)
+    scene(win, scene_layout)
+    panel = card(body)
+    if win.profile.get("hardware", {}).get("adapter") == "XpertLINK":
+        from .luftlauf import LuftlaufDialog
+        button(panel,"L07 · Luftlauf ansehen …",lambda: LuftlaufDialog(win).exec())
     label(panel,"POSITION   /   mm","section")
     win.coords = label(panel,"","coords")
     header = row(panel)
@@ -116,43 +143,67 @@ def machine(win):
     panel.addWidget(win.pad)
     win.jog_hint = label(panel)
     win.jog_hint.setWordWrap(True)
+    button(panel, "Prüfbericht …", win.report)
     panel.addStretch()
-    button(panel,"Werkzeugbibliothek",win.edit_tools)
+    label(panel,"ROHTEIL   /   MATERIALABTRAG","section")
+    win.stock_info = label(panel)
+    win.stock_info.setWordWrap(True)
+    win.setup_stock = button(panel,"Rohteil einrichten …",win.edit_stock)
+    playback(win,card(layout))
 
 
-def models(win):
-    panel = page(win)
-    label(panel,"VORLAGEN HINZUFÜGEN","section")
-    add = row(panel)
-    button(add,"+ Bild",lambda:win.import_asset(False))
-    button(add,"+ 3D-Modell",lambda:win.import_asset(True))
+def models(win,panel):
     win.source_title = label(panel,"VORLAGEN IM JOBPLAN","section")
     win.sources = QListWidget(objectName="sources")
     win.sources.setToolTip("Doppelklick zum Bearbeiten der Vorlage und ihrer Bahn")
     win.sources.itemDoubleClicked.connect(lambda _:win.edit_model())
     panel.addWidget(win.sources,1)
-    win.empty = label(panel,"Noch keine Vorlagen. Beim Import entsteht ein neuer Job im Plan.")
+    win.empty = label(panel,"Keine alten Vorlagen im Jobplan.")
     win.empty.setWordWrap(True)
     win.empty.setAlignment(Qt.AlignCenter)
     win.empty.setSizePolicy(QSizePolicy.Preferred,QSizePolicy.Expanding)
     win.edit_source = button(panel,"Vorlage bearbeiten",win.edit_model)
     panel.addSpacing(6)
-    label(panel,"ROHTEIL   /   MATERIALABTRAG","section")
-    win.stock_info = label(panel)
-    win.stock_info.setWordWrap(True)
-    win.setup_stock = button(panel,"Rohteil einrichten …",win.edit_stock)
-    button(panel,"Abtragsdemo laden",win.material_demo)
 
 
 def programming(win):
-    panel = page(win)
-    label(panel,"PROGRAMMIERUNG","section")
-    win.plan_button = button(panel,"Jobplan öffnen",win.open_planner,"accent")
-    actions = row(panel)
-    button(actions,"NC öffnen …",win.choose)
-    win.save_action = button(actions,"NC speichern …",win.save_simulation)
-    win.save_action.setToolTip("Erzeugte Simulationsbahn speichern. Bearbeitbare Pläne im Jobplan speichern.")
-    panel.addSpacing(5)
+    layout = page(win)
+    body = row(layout)
+    left = card(body, 1)
+    controls = row(left)
+    win.program_view = QComboBox()
+    win.program_view.addItems(["Geometrie (XY)", "Programmvorschau"])
+    controls.addWidget(win.program_view)
+    controls.addStretch()
+    win.program_canvas_machine = QCheckBox("Maschine")
+    win.program_canvas_machine.setChecked(True)
+    controls.addWidget(win.program_canvas_machine)
+    win.program_view_host = QVBoxLayout()
+    left.addLayout(win.program_view_host, 1)
+    win.program_view.currentIndexChanged.connect(win.place_workspace_views)
+    panel = card(body)
+    tabs = win.program_tabs = QTabWidget()
+    panel.addWidget(tabs)
+    assets = QWidget()
+    tabs.addTab(assets,"Alte Vorlagen")
+    models(win,QVBoxLayout(assets))
+    program = QWidget()
+    win.nc_tab = program
+    tabs.addTab(program,"NC-Programm")
+    job_panel = QWidget()
+    tabs.insertTab(1, job_panel, "Fräsjobs")
+    job_layout = QVBoxLayout(job_panel)
+    win.program_jobs = QListWidget(objectName="sources")
+    win.program_jobs.setMinimumWidth(280)
+    win.program_jobs.itemDoubleClicked.connect(lambda _: win.open_selected_job())
+    job_layout.addWidget(win.program_jobs, 1)
+    win.program_jobs_hint = label(job_layout, "Noch keine Fräsjobs.")
+    win.program_jobs_hint.setWordWrap(True)
+    button(job_layout, "Fräsjob erstellen", win.create_element_job, "accent")
+    win.plan_button = button(job_layout, "Jobliste (0)", win.open_planner)
+    button(job_layout, "Werkzeugbibliothek …", win.edit_tools)
+    tabs.setCurrentWidget(job_panel)
+    panel = QVBoxLayout(program)
     head = row(panel)
     label(head,"G-CODE","section")
     head.addStretch()
@@ -163,7 +214,22 @@ def programming(win):
     win.lines.setToolTip("Doppelklick springt zur nächsten Bewegung ab dieser Zeile")
     win.lines.itemDoubleClicked.connect(win.jump)
     panel.addWidget(win.lines,1)
-    button(panel,"Prüfbericht",win.report)
+    button(panel, "NC öffnen …", win.choose)
+    win.save_action = button(panel, "Berechnete Bahn speichern …", win.save_simulation)
+    win.transfer_action = button(panel, "Für XpertMILL bereitstellen …", win.export_xpertmill)
+    win.save_action.setEnabled(False)
+    win.transfer_action.setEnabled(False)
+
+
+def view_controls(layout, view):
+    planes = QComboBox()
+    planes.addItems(["ISO", "XY", "XZ", "YZ", "Frei"])
+    planes.currentTextChanged.connect(view.set_plane)
+    view.rotated.connect(lambda: planes.setCurrentText("Frei"))
+    layout.addWidget(planes)
+    button(layout, "Einpassen", view.fit)
+    view.setToolTip("Links ziehen zum Drehen · Rechts ziehen zum Verschieben · Mausrad zum Zoomen · Doppelklick zum Einpassen")
+    return planes
 
 
 def scene(win,layout):
@@ -176,27 +242,24 @@ def scene(win,layout):
     win.mode.addItems(["Werkzeugbahn","Materialabtrag"])
     win.mode.currentIndexChanged.connect(win.material_mode)
     head.addWidget(win.mode)
-    win.planes = QComboBox()
-    win.planes.addItems(["ISO","XY","XZ","YZ","Frei"])
-    win.planes.currentTextChanged.connect(win.change_plane)
-    head.addWidget(win.planes)
     win.view = View()
-    win.view.setMinimumSize(410,255)
-    win.view.rotated.connect(win.free_view)
-    button(head,"Einpassen",win.view.fit)
-    win.view.setToolTip("Links ziehen zum Drehen · Rechts ziehen zum Verschieben · Mausrad zum Zoomen · Doppelklick zum Einpassen")
-    layout.addWidget(win.view,1)
+    win.view.setMinimumSize(410, 255)
+    win.planes = view_controls(head, win.view)
+    layout.addWidget(win.view, 1)
     options = row(layout)
     win.legend = label(options,"<font color='#99ceff'>●</font> Bahn　<font color='#ffb85c'>●</font> Eilgang　<font color='#40e1bd'>●</font> Gefahren")
-    win.finish_stock = button(options,"Endzustand",lambda:win.seek(win.total))
+    win.finish_stock = button(options, "Endzustand", lambda:win.seek(win.total))
     win.finish_stock.hide()
     options.addStretch()
-    for title,key in [("Modell","stock"),("Fräser","tool")]:
+    for title, key in [("Maschine", "show_machine"), ("Arbeitsraum", "show_envelope"),
+                       ("Rohteil", "stock"), ("Fräser", "tool")]:
         box = QCheckBox(title)
-        if key=="stock":
+        if key == "stock":
             win.model_check = box
-        box.setChecked(True)
-        box.toggled.connect(lambda value,k=key:win.visibility(k,value))
+        box.setChecked(key != "show_envelope")
+        if key == "show_machine":
+            box.setToolTip("Maschinenmodell einblenden oder zur Nahansicht wechseln")
+        box.toggled.connect(lambda value, k=key:win.visibility(k, value))
         options.addWidget(box)
 
 
@@ -229,6 +292,29 @@ def playback(win,layout):
     bar.addWidget(win.progress)
 
 
+def elements(win):
+    from .organizer import Organizer
+
+    win.organizer = Organizer(win)
+    actions = win.organizer.actions
+    first = row(actions)
+    button(first, "Linie zeichnen", win.organizer.line)
+    button(first, "Bild laden …", lambda: win.organizer.import_asset(False))
+    button(first, "3D-Modell laden …", win.organizer.model)
+    second = row(actions)
+    button(second, "Linien verbinden …", win.organizer.combine)
+    button(second, "Rohteil einrichten …", lambda: win.edit_stock(show_material=False))
+    win.canvas_machine = QCheckBox("Maschine")
+    win.canvas_machine.setChecked(True)
+    second.addWidget(win.canvas_machine)
+    win.canvas_machine.toggled.connect(win.program_canvas_machine.setChecked)
+    win.program_canvas_machine.toggled.connect(win.canvas_machine.setChecked)
+    win.canvas_machine.toggled.connect(win.organizer.canvas.set_machine_visible)
+    win.create_job_button = button(actions, "Fräsjob erstellen", win.create_element_job, "accent")
+    win.create_job_button.setToolTip("Erstellt einen Fräsjob für das ausgewählte Element.")
+    win.pages.addWidget(win.organizer)
+
+
 def build(win):
     win.setObjectName("main")
     win.setStyleSheet(win.styleSheet()+STYLE)
@@ -240,7 +326,7 @@ def build(win):
     header.addStretch()
     win.navigation = QButtonGroup(win)
     win.pages = QStackedWidget()
-    for i,title in enumerate(["Maschine","Modelle","Programmierung"]):
+    for i,title in enumerate(["Maschine","Programmierung","Simulation","Elemente"]):
         tab = QPushButton(title,objectName="nav")
         tab.setCheckable(True)
         tab.setShortcut(f"Alt+{i+1}")
@@ -249,20 +335,16 @@ def build(win):
         win.navigation.addButton(tab,i)
         header.addWidget(tab)
     header.addStretch()
-    label(header,"●   SIMULATION","badge")
-    body = row(layout)
-    layout.setStretch(1,1)
-    body.setSpacing(12)
-    scene(win,card(body,1))
-    sidebar = card(body)
-    win.pages.setFixedWidth(max(302,win.fontMetrics().horizontalAdvance('M')*21))
-    sidebar.addWidget(win.pages)
+    button(header, "Projekt öffnen …", win.open_project).setShortcut("Ctrl+O")
+    button(header, "Speichern …", win.save_project).setShortcut("Ctrl+S")
+    layout.addWidget(win.pages,1)
     machine(win)
-    models(win)
     programming(win)
+    simulation(win)
+    elements(win)
+    from .machine_model import MachineEnvelope
+    win.set_machine_envelope(MachineEnvelope.from_profile(win.profile))
+    win.pages.currentChanged.connect(win.place_workspace_views)
     win.navigation.idClicked.connect(win.pages.setCurrentIndex)
-    win.pages.currentChanged.connect(lambda i: win.lines.scrollToItem(win.lines.currentItem())
-                                     if i==2 and win.lines.currentItem() else None)
-    win.navigation.button(2).setChecked(True)
-    win.pages.setCurrentIndex(2)
-    playback(win,card(layout))
+    win.navigation.button(0).setChecked(True)
+    win.pages.setCurrentIndex(0)

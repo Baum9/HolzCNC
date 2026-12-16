@@ -2,7 +2,7 @@ from pathlib import Path
 from dataclasses import replace
 from PySide6.QtCore import QSaveFile,QIODevice,Qt
 from PySide6.QtWidgets import (QDialog,QVBoxLayout,QHBoxLayout,QLabel,QPushButton,
-    QTreeWidget,QTreeWidgetItem,QHeaderView,QFileDialog,QInputDialog,QMessageBox)
+    QTreeWidget,QTreeWidgetItem,QHeaderView,QFileDialog,QInputDialog,QMessageBox,QMenu,QToolButton)
 from .jobs import Job,assemble,serialize,restore
 from .tools import from_source
 from .import_dialog import ImportDialog
@@ -14,13 +14,14 @@ class Planner(QDialog):
         self.setWindowTitle("HolzCNC   /   Jobplan")
         self.resize(820,500)
         self.jobs = parent.jobs.copy()
+        self.nodes = parent.organizer.nodes.copy()
         self.tools = parent.tools
         self.root = parent.root
         lay = QVBoxLayout(self)
         lay.setSpacing(12)
         top = QHBoxLayout()
         lay.addLayout(top)
-        top.addWidget(QLabel("Jobplan",objectName="brand"))
+        top.addWidget(QLabel("Fr\u00e4sjobs",objectName="brand"))
         top.addStretch()
 
         def button(row,text,slot):
@@ -30,20 +31,29 @@ class Planner(QDialog):
             row.addWidget(b)
             return b
 
-        button(top,"Neu",self.clear_plan)
-        button(top,"Plan öffnen",self.open_plan)
-        button(top,"Speichern …",self.save_plan)
+        def actions(row, title, entries):
+            control = QToolButton()
+            control.setText(title)
+            control.setPopupMode(QToolButton.InstantPopup)
+            menu = QMenu(control)
+            for name, action in entries:
+                menu.addAction(name, action)
+            control.setMenu(menu)
+            row.addWidget(control)
+
+        actions(top, "Jobplan", [("Neuer Plan", self.clear_plan),
+                                  ("Alten Plan \u00f6ffnen \u2026", self.open_plan),
+                                  ("Als alten Plan speichern \u2026", self.save_plan)])
         add = QHBoxLayout()
         lay.addLayout(add)
-        button(add,"+ Bild",lambda:self.asset(False))
-        button(add,"+ 3D-Relief",lambda:self.asset(True))
-        button(add,"+ NC",self.nc)
-        button(add,"+ Stopp",lambda:self.append(Job("Auf Weiter warten","stop")))
-        button(add,"+ Zeitpause",lambda:self.wait())
+        button(add, "+ Fr\u00e4sjob", self.element_job).setObjectName("accent")
+        actions(add, "Weitere Schritte", [("NC-Datei \u2026", self.nc),
+                ("Programmstopp", lambda: self.append(Job("Auf Weiter warten", "stop"))),
+                ("Zeitpause \u2026", lambda: self.wait())])
         add.addStretch()
         self.items = QTreeWidget()
         self.items.setRootIsDecorated(False)
-        self.items.setHeaderLabels(["Nr.","Job","Verfahren","Werkzeug","U/min","mm/min"])
+        self.items.setHeaderLabels(["Nr.","Job","Verfahren / Status","Werkzeug","U/min","mm/min","Elemente"])
         self.items.header().setStretchLastSection(False)
         self.items.header().setSectionResizeMode(QHeaderView.ResizeToContents)
         self.items.header().setSectionResizeMode(1,QHeaderView.Stretch)
@@ -69,24 +79,34 @@ class Planner(QDialog):
         lay.addLayout(bottom)
         button(bottom,"Abbrechen",self.reject)
         bottom.addStretch()
-        button(bottom,"Plan übernehmen",self.apply).setObjectName("accent")
+        button(bottom,"\u00dcbernehmen und zur Simulation",self.apply).setObjectName("accent")
         self.refresh(0)
 
     def refresh(self,index):
         self.items.clear()
+        from .organizer import children
+        from .project import references, job_state
+        names = {node['id']: node['name'] for node in children(self.nodes)}
         for n,j in enumerate(self.jobs,1):
-            if j.kind in ("model","image"):
+            if j.kind in ("model","image","element"):
                 tool = from_source(j.source)
-                kind = "3D" if j.kind=="model" else "Kontur" if j.settings.get("mode")==0 else "Schraffur"
+                if j.kind=='element':
+                    state = job_state(j, self.nodes)
+                    kind = {'ready': 'Berechnet', 'stale': 'Neu berechnen',
+                            'missing': 'Element fehlt', 'legacy': 'Ohne Referenz'}[state]
+                else:
+                    kind = "3D" if j.kind=="model" else "Kontur" if j.settings.get("mode")==0 else "Schraffur"
                 fields = [kind,f"T{tool.number:02}",f"{j.settings['rpm']:g}",f"{j.settings['feed']:g}"]
             else:
                 fields = [{"wait":f"{j.seconds:g} s","stop":"Stopp · M0","nc":"NC-Programm"}[j.kind],"–","–","–"]
-            item = QTreeWidgetItem([f"{n:02}",j.name,*fields])
+            item = QTreeWidgetItem([f"{n:02}",j.name,*fields,", ".join(names.get(key, "Fehlt") for key in references(j))])
             item.setToolTip(1,j.path or j.name)
             self.items.addTopLevelItem(item)
         self.items.setCurrentItem(self.items.topLevelItem(min(index,len(self.jobs)-1)))
-        self.hint.setText("Von oben nach unten · Doppelklick zum Bearbeiten · Übernehmen setzt die Simulation zurück."
-                          if self.jobs else "Mit + Bild oder + 3D-Relief den ersten Job anlegen.")
+        self.hint.setText(
+            "Jobs werden in der gezeigten Reihenfolge simuliert. Doppelklick bearbeitet einen Job."
+            if self.jobs else
+            "Mit + Fr\u00e4sjob Geometrie ausw\u00e4hlen und Werkzeug, Tiefe und Vorschub einstellen.")
 
     def clear_plan(self):
         self.jobs.clear()
@@ -142,8 +162,59 @@ class Planner(QDialog):
             if ok and name.strip():
                 self.jobs[i] = replace(j,name=name.strip())
                 self.refresh(i)
+        elif j.kind=="element":
+            self.element_job(i)
         else:
             self.asset(j.kind=="model",i)
+
+    def element_job(self, i=None, *, picked=None):
+        from .element_job_dialog import choose_elements, contour_parameters
+        from .organizer import children
+        from .project import asset_data, element_job, references
+        elements = [node for node in children(self.nodes)
+                    if node['kind'] in ('line', 'surface', 'image', 'model')]
+        if not elements:
+            QMessageBox.information(self, 'Elementjob', 'Zuerst Geometrie im Arbeitsraum laden oder erstellen.')
+            return
+        old = self.jobs[i] if i is not None else None
+        chosen = picked or choose_elements(self, elements, references(old) if old else [], 'Elemente f\u00fcr den Fr\u00e4sjob')
+        if not chosen:
+            return
+        name = old.name if old else chosen[0]['name']
+        kinds = {node['kind'] for node in chosen}
+        try:
+            if kinds <= {'line', 'surface'}:
+                result = contour_parameters(self, self.tools, name, old)
+                if result is None:
+                    return
+                name, tool, settings = result
+            elif kinds in ({'image'}, {'model'}):
+                model = 'model' in kinds
+                previous = replace(old, settings=old.parameters or old.settings) if old else None
+                node = chosen[0]
+                dialog = ImportDialog(self, Path(name), model, previous, data=asset_data(node))
+                if not model:
+                    dialog.size_x.setEnabled(False)
+                dialog.size_x.setToolTip('Breite der berechneten Bearbeitung je Element')
+                if not previous or not model:
+                    width = max(p[0] for p in node['points']) - min(p[0] for p in node['points'])
+                    if width > 0:
+                        dialog.size_x.setValue(width)
+                        dialog.calculate()
+                if not dialog.exec() or not dialog.source:
+                    return
+                name, tool, settings = dialog.job().name, dialog.cutter.currentData(), dialog.settings
+            else:
+                raise ValueError('Bilder, 3D-Modelle und Konturen bitte in getrennten Jobs bearbeiten.')
+            job = element_job(chosen, tool, settings, name)
+            if i is None:
+                self.append(job)
+            else:
+                self.jobs[i] = job
+                self.refresh(i)
+            return True
+        except (ValueError, OverflowError) as error:
+            QMessageBox.warning(self, 'Elementjob', str(error))
 
     def wait(self,i=None):
         value,ok = QInputDialog.getDouble(self,"Zeitpause","Sekunden",2 if i is None else self.jobs[i].seconds,
@@ -181,6 +252,9 @@ class Planner(QDialog):
 
     def apply(self):
         try:
+            from .project import job_state
+            if any(job_state(j,self.nodes) in ('stale','missing') for j in self.jobs):
+                raise ValueError('Element ge?ndert oder fehlt. Betroffene Jobs bearbeiten und neu berechnen.')
             self.source = assemble(self.jobs)
         except ValueError as e:
             QMessageBox.warning(self,"Jobplan prüfen",str(e))
@@ -189,6 +263,8 @@ class Planner(QDialog):
 
     def save_plan(self):
         try:
+            if any(j.element_id for j in self.jobs):
+                raise ValueError('Elementjobs bitte ?ber Projekt speichern sichern; der alte Jobplan enth?lt keine Elemente.')
             assemble(self.jobs)
             path,_ = QFileDialog.getSaveFileName(self,"Plan speichern",str(self.root/"Jobplan.holzcnc"),"HolzCNC (*.holzcnc)")
             if not path:
@@ -207,7 +283,14 @@ class Planner(QDialog):
         path,_ = QFileDialog.getOpenFileName(self,"Plan öffnen",str(self.root),"HolzCNC (*.holzcnc)")
         if path:
             try:
-                self.jobs = restore(Path(path).read_text(encoding="utf8"))
+                from .project import migrate_jobs
+                jobs = restore(Path(path).read_text(encoding="utf-8-sig"))
+                nodes = self.parent().organizer.nodes.copy()
+                self.jobs, missing = migrate_jobs(jobs, self.root, nodes, Path(path).parent)
+                self.nodes = nodes
+                if missing:
+                    QMessageBox.information(self, 'Jobplan geladen', 'Quelle fehlt oder ist unlesbar. '
+                                            'Gespeicherte Bahnen bleiben erhalten: ' + ', '.join(missing))
                 self.refresh(0)
             except (ValueError,OSError,TypeError,OverflowError) as error:
                 QMessageBox.warning(self,"Jobplan nicht geladen",str(error))

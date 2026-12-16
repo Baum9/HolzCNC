@@ -86,6 +86,10 @@ class Job:
     source: str = ""
     settings: dict | None = None
     seconds: float = 0
+    element_id: str = ""
+    element_signature: str = ""
+    element_ids: list[str] | None = None
+    parameters: dict | None = None
 
 
 def nc_block(source,clearance):
@@ -117,7 +121,7 @@ def assemble(jobs):
         raise ValueError("Noch keine Jobs vorhanden.")
     tools = {}
     clearance = max([.1]+[max(0,j.settings["z"])+j.settings["clearance"]
-                            for j in jobs if j.kind in ("model","image")]+[5. for j in jobs if j.kind=="nc"])
+                            for j in jobs if j.kind in ("model","image","element")]+[5. for j in jobs if j.kind=="nc"])
     lines = ["; HolzCNC - Jobplan / nur Simulation"]
     for i,job in enumerate(jobs,1):
         if not isinstance(job.name,str) or not job.name.strip() or not job.name.isprintable():
@@ -138,7 +142,7 @@ def assemble(jobs):
                     tools[tool.number] = tool
                     lines.append(line)
             lines.extend(nc_block(job.source,clearance))
-        elif job.kind in ("model","image"):
+        elif job.kind in ("model","image","element"):
             tool = from_source(job.source)
             if tool is None or not job.source.endswith("\nM30"):
                 raise ValueError("Ungültige Bearbeitung")

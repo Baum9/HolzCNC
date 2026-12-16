@@ -2,8 +2,34 @@ from PySide6.QtCore import Qt, QPointF
 from PySide6.QtGui import QPixmap,QPainter,QPen,QPolygonF,QColor,QImage
 from PySide6.QtWidgets import (QDialog,QFormLayout,QHBoxLayout,QVBoxLayout,
     QLabel,QPushButton,QDoubleSpinBox,QComboBox,QCheckBox,QSpinBox,QTabWidget)
-from .cam import mesh, picture, read_image, relief
+from .cam import mesh, model_outline, picture, read_image, relief
 from .jobs import generate,contours,Job
+
+
+def asset_paths(data, model, settings, tool, stats=None):
+    width, depth, step = (settings[key] for key in ('width', 'depth', 'spacing'))
+    mode = settings['mode']
+    if model and settings.get('model_operation', 0) == 1:
+        import numpy as np
+        paths, height = model_outline(data, width, depth, settings['step_z'],
+                                      settings['step_xy'], settings['allowance'], tool.radius,
+                                      settings.get('clockwise', False))
+        return paths, height, np.full((1, 1), 35, dtype=np.uint8)
+    if model:
+        paths, height, image = relief(data, width, depth, step, mode,
+                                      tool if settings.get('correct') else None,
+                                      stats, settings.get('stepover', step))
+        strategy = settings.get('strategy', 0)
+        if strategy:
+            for path in paths:
+                if (path[0][0] > path[-1][0]) == (strategy == 1):
+                    path.reverse()
+    else:
+        paths, height, image = picture(data, width, depth, settings.get('threshold', 128),
+                                        settings.get('invert', False), step, mode == 1)
+        if mode == 0:
+            paths = contours(paths, tool.radius, settings.get('side', 0), settings.get('direction', 0))
+    return paths, height, image
 
 
 class LiftMap(QLabel):
@@ -72,12 +98,12 @@ class LiftMap(QLabel):
 
 
 class ImportDialog(QDialog):
-    def __init__(self,parent,path,model,previous=None):
+    def __init__(self,parent,path,model,previous=None, data=None):
         self.ready = False
         self.path = path
         super().__init__(parent)
         self.model = model
-        self.data = mesh(path) if model else read_image(path)
+        self.data = data if data is not None else (mesh(path) if model else read_image(path))
         self.setWindowTitle(("3D-Relief" if model else "Bildbahnen")+"   /   "+path.name)
         self.setMinimumWidth(810)
         layout = QVBoxLayout(self)
@@ -106,15 +132,23 @@ class ImportDialog(QDialog):
         self.job_name = QLineEdit(previous.name if previous else path.stem)
         self.job_name.setMaxLength(60)
         self.job_name.setPlaceholderText("Jobname")
+        controls.addWidget(QLabel("Jobname"))
         controls.addWidget(self.job_name)
         self.pages = QTabWidget()
         controls.addWidget(self.pages)
-        basic,advanced = QWidget(),QWidget()
-        self.pages.addTab(basic,"Geometrie")
-        self.pages.addTab(advanced,"Bearbeitung")
+        basic, cuts, advanced = QWidget(), QWidget(), QWidget()
+        self.pages.addTab(basic, "Strategie")
+        self.pages.addTab(cuts, "Zustellung")
+        self.pages.addTab(advanced, "Werkzeug und Vorschub")
         form = QFormLayout(basic)
-        process = QFormLayout(advanced)
-        process.setVerticalSpacing(5)
+        cut_form = QFormLayout(cuts)
+        feed_form = QFormLayout(advanced)
+        process = cut_form
+        if model:
+            self.operation = QComboBox()
+            self.operation.addItems(["Relief", "Au\u00dfenkontur (XY)"])
+            self.operation.currentIndexChanged.connect(self.operation_changed)
+            form.addRow("Bearbeitung", self.operation)
         self.mode = QComboBox()
         self.mode.addItems(["Von +Z","Von +X","Von +Y"] if model else ["Konturen","Schraffur"])
         form.addRow("Blickrichtung" if model else "Verfahren",self.mode)
@@ -125,7 +159,7 @@ class ImportDialog(QDialog):
             field.setValue(default)
             field.setSuffix(" mm")
             field.setSingleStep(.1 if default<10 else 1)
-            form.addRow(label,field)
+            cut_form.addRow(label,field)
             field.valueChanged.connect(self.invalidate)
             return field
 
@@ -136,7 +170,7 @@ class ImportDialog(QDialog):
         self.cutter.setMaximumWidth(236)
         for t in parent.tools:
             self.cutter.addItem(t.label,t)
-        form.addRow("Werkzeug",self.cutter)
+        feed_form.addRow("Werkzeug",self.cutter)
         if model:
             self.correct = QCheckBox("3D-Radiuskorrektur")
             self.correct.setChecked(True)
@@ -176,15 +210,28 @@ class ImportDialog(QDialog):
             field.currentIndexChanged.connect(self.invalidate)
             return field
 
+        process = feed_form
         add("rpm","Drehzahl",10000," U/min",1,100000)
         add("feed","Vorschub",500," mm/min",1,50000)
         add("plunge","Eintauchvorschub",150," mm/min",1,50000)
+        process = cut_form
         self.entry = choice("entry","Eintauchen",["Senkrecht","Rampe auf Bahn","Stufen mit 0,2 s Pause"])
         add("length","Rampe / Stufe",3," mm",.01,1000)
         add("clearance","Rückzug über Z0",5," mm",.1,1000)
+        process = form
         for key in "xyz":
             add(key,"Versatz "+key.upper(),0," mm",-10000,10000)
+        process = cut_form
         if model:
+            self.parameters["model_operation"] = self.operation
+            add("allowance","Seitliche Bearbeitungsbreite",0," mm",0,200)
+            add("step_xy","Zustellbreite XY",1," mm",.001,200)
+            add("step_z","Zustelltiefe je Durchgang",.5," mm",.001,100)
+            self.parameters["allowance"].setToolTip(
+                "Zus\u00e4tzliche Breite au\u00dferhalb der fertigen Kontur. Bei 0 nur eine Bahn je Z-Ebene.")
+            self.parameters["step_xy"].setToolTip("Maximaler radialer Schritt zwischen zwei Konturbahnen.")
+            self.parameters["step_z"].setToolTip("Maximaler Tiefenschritt zwischen zwei Z-Ebenen.")
+            choice("clockwise","Richtung der Au\u00dfenkontur",["Gegen Uhrzeigersinn","Im Uhrzeigersinn"])
             add("stepover","Bahnabstand Y",1," mm",.01,100)
             choice("strategy","Zeilenfolge",["Zickzack","Einweg +X","Einweg −X"])
         else:
@@ -241,6 +288,10 @@ class ImportDialog(QDialog):
         return Job(self.job_name.text().strip() or self.path.stem,
                    "model" if self.model else "image",str(self.path),self.source,self.settings)
 
+    def operation_changed(self):
+        self.mesh_view.orient(self.mode.currentIndex() if self.operation.currentIndex() == 0 else 0)
+        self.invalidate()
+
     def invalidate(self):
         if not self.ready:
             return
@@ -248,7 +299,23 @@ class ImportDialog(QDialog):
         if not self.model:
             for key in ("side","direction"):
                 self.parameters[key].setEnabled(self.mode.currentIndex()==0)
-        self.spacing.setEnabled(self.model or self.mode.currentIndex()==1)
+        outline = self.model and self.operation.currentIndex() == 1
+        self.spacing.setEnabled((self.model and not outline) or (not self.model and self.mode.currentIndex()==1))
+        if self.model:
+            for field in (self.mode, self.correct, self.parameters["stepover"], self.parameters["strategy"], self.spacing):
+                field.setVisible(not outline)
+            for key in ("allowance", "step_xy", "step_z", "clockwise"):
+                self.parameters[key].setVisible(outline)
+            for key in ("allowance", "step_xy", "step_z", "clockwise", "stepover", "strategy", "spacing"):
+                field = self.parameters[key]
+                label = field.parentWidget().layout().labelForField(field)
+                if label:
+                    label.setVisible(field.isVisibleTo(field.parentWidget()))
+            mode_label = self.mode.parentWidget().layout().labelForField(self.mode)
+            if mode_label:
+                mode_label.setVisible(not outline)
+            self.depth.parentWidget().layout().labelForField(self.depth).setText(
+                "Gesamttiefe ab Z0" if outline else "Reliefh\u00f6he")
         self.apply.setEnabled(False)
         self.source = None
         if self.model:
@@ -263,24 +330,15 @@ class ImportDialog(QDialog):
         width,depth,step = self.size_x.value(), self.depth.value(), self.spacing.value()
         mode = self.mode.currentIndex()
         tool = self.cutter.currentData()
-        correct = self.model and self.correct.isChecked()
+        outline = self.model and self.operation.currentIndex() == 1
+        correct = self.model and not outline and self.correct.isChecked()
         stats = {}
         try:
-            if self.model:
-                paths,h,gray = relief(self.data,width,depth,step,mode,tool if correct else None,stats,self.parameters["stepover"].value())
-            else:
-                paths,h,gray = picture(self.data,width,depth,self.threshold.value(),
-                                       self.invert.isChecked(),step,mode==1)
             self.settings = settings = {}
             for key,field in self.parameters.items():
                 settings[key] = (field.currentIndex() if isinstance(field,QComboBox) else
                                  field.isChecked() if isinstance(field,QCheckBox) else field.value())
-            if self.model and settings["strategy"]:
-                for path in paths:
-                    if (path[0][0]>path[-1][0]) == (settings["strategy"]==1):
-                        path.reverse()
-            elif not self.model and mode==0:
-                paths = contours(paths,tool.radius,settings["side"],settings["direction"])
+            paths,h,gray = asset_paths(self.data, self.model, settings, tool, stats)
             self.source = generate(paths,tool,correct,settings)
         except (ValueError,OverflowError) as error:
             self.preview.setText("Keine Vorschau")
@@ -292,7 +350,11 @@ class ImportDialog(QDialog):
         self.note.setText(f"{width:.2f} × {h:.2f} mm\n{len(paths)} Teilbahnen\n"+
                           (f"Max. Z-Anhebung {stats['max_lift']:.3f} mm\n{stats['changed']} Punkte korrigiert"
                            if correct else description))
-        pad = tool.radius if not self.model and not mode and settings["side"]==2 else 0
+        if outline:
+            description = (f'Zustellung Z {settings["step_z"]:g} mm, XY {settings["step_xy"]:g} mm')
+            self.note.setText(f'{len(paths)} Konturbahnen\n{description}')
+        pad = tool.radius + settings["allowance"] if outline else (
+            tool.radius if not self.model and not mode and settings["side"]==2 else 0)
         scale = min(436/(width+2*pad),336/(h+2*pad))
         pix = QPixmap(max(1,round((width+2*pad)*scale)),max(1,round((h+2*pad)*scale)))
         pix.fill(QColor('#101a25'))

@@ -16,7 +16,7 @@ class SimulatorDriver:
     def __init__(self, moves: list[Move]):
         self.moves = moves
         self.ends = list(accumulate(m.seconds for m in moves))
-        self.total = self.ends[-1]
+        self.total = self.ends[-1] if self.ends else 0.
         self.stops = [i for i,m in enumerate(moves) if m.stop]
         self.connected = False
         self.reset()
@@ -37,6 +37,8 @@ class SimulatorDriver:
             return 'Programmstopp'
         if self.manual:
             return "Handbetrieb"
+        if not self.moves:
+            return "Kein Programm"
         if self.index == len(self.moves):
             return "Fertig"
         return "Läuft" if self.running else "Pausiert" if self.elapsed else "Bereit"
@@ -49,7 +51,7 @@ class SimulatorDriver:
         self.manual = False
         self.index = 0
         self.elapsed = self.local = 0.
-        self.position = self.moves[0].start
+        self.position = self.moves[0].start if self.moves else (0., 0., 0.)
         self.running = False
 
     def jog(self, axis, distance):
@@ -61,10 +63,10 @@ class SimulatorDriver:
         i = "XYZ".index(axis)
         values[i] = round(values[i] + distance, 3)
         self.position = tuple(values)
-        self.manual = self.position != self.moves[0].start
+        self.manual = self.position != (self.moves[0].start if self.moves else (0., 0., 0.))
 
     def toggle(self):
-        if self.connected and not self.manual:
+        if self.moves and self.connected and not self.manual:
             if self.index == len(self.moves):
                 self.reset()
             if self.stopped:
@@ -81,6 +83,8 @@ class SimulatorDriver:
         self._position_at(seconds)
 
     def _position_at(self, seconds):
+        if not self.moves:
+            return
         self.elapsed = min(self.total, max(0., seconds))
         self.index = bisect_right(self.ends, self.elapsed)
         if self.index == len(self.moves):

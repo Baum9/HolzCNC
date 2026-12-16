@@ -119,8 +119,12 @@ def test_plan_ui(tmp_path,monkeypatch):
     planner.save_plan()
     planner.clear_plan()
     planner.open_plan()
-    assert planner.jobs[0]==first
+    migrated = planner.jobs[0]
+    assert migrated.source == first.source and migrated.kind == 'element'
+    assert planner.nodes[0]['offset'] == [12, 0, 0]
+    assert migrated.element_id == planner.nodes[0]['id']
     planner.apply()
+    win.organizer.nodes = planner.nodes
     win.apply_plan(planner.jobs,planner.source)
     win.toggle()
     win.sim.advance(1000)

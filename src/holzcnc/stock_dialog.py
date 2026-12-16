@@ -44,6 +44,7 @@ class StockDialog(QDialog):
         auto = QPushButton("An Bahn anpassen")
         auto.clicked.connect(self.auto)
         buttons.addWidget(auto)
+        auto.setEnabled(bool(parent.sim.moves))
         apply = QPushButton("Übernehmen",objectName="accent")
         apply.clicked.connect(self.accept)
         buttons.addWidget(apply)

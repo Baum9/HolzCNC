@@ -99,7 +99,8 @@ def test_window_material():
     from holzcnc.stock_dialog import StockDialog
     app = QApplication.instance() or QApplication([])
     win = Window(ROOT)
-    win.material_demo()
+    win.load(ROOT / "examples/ABTRAG.NC")
+    win.show_material_removal()
     setup = StockDialog(win)
     setup.auto()
     assert setup.stock()==win.view.removal.stock

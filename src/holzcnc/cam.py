@@ -148,3 +148,47 @@ def program(paths,tool=None,corrected=False):
         lines.extend(f"G1 X{x:.4f} Y{y:.4f} Z{z:.4f} F500" for x,y,z in path[1:])
         lines.append("G0 Z5")
     return "\n".join(lines+["M30"])
+
+def model_outline(triangles, width, depth, step_z, step_xy, allowance, radius, clockwise=False):
+    """Trace the outside of the projected model, at each depth from outside in."""
+    from math import ceil, isfinite
+    from shapely import area, polygons, union_all
+    from shapely.geometry.polygon import orient
+
+    if (not all(isfinite(value) for value in (width, depth, step_z, step_xy, allowance, radius))
+            or min(width, depth, step_z, step_xy, radius) <= 0 or allowance < 0):
+        raise ValueError("Positive Abmessungen und Zustellungen eingeben.")
+    xy = triangles[:, :, :2].copy()
+    xy -= xy.min(axis=(0, 1))
+    sx, sy = xy.max(axis=(0, 1))
+    if min(sx, sy) <= 0:
+        raise ValueError("Das Modell braucht eine Ausdehnung in X und Y.")
+    xy *= width / sx
+    faces = polygons(xy)
+    footprint = union_all(faces[area(faces) > 1e-12])
+    if footprint.is_empty:
+        raise ValueError("Keine geschlossene Modellkontur in der Draufsicht gefunden.")
+    if footprint.geom_type not in ("Polygon", "MultiPolygon"):
+        raise ValueError("Die Draufsicht enthält keine eindeutige Außenkontur.")
+
+    z_passes = ceil(depth / step_z)
+    xy_passes = ceil(allowance / step_xy)
+    if z_passes * (xy_passes + 1) > 4000:
+        raise ValueError("Zu viele Zustellungen. Breite, Tiefe oder Zustellungen anpassen.")
+
+    # Remove holes before buffering: this strategy machines only the outer boundary.
+    from shapely.geometry import Polygon
+    parts = footprint.geoms if footprint.geom_type == "MultiPolygon" else [footprint]
+    outside = union_all([Polygon(part.exterior) for part in parts])
+    rings = []
+    for index in range(xy_passes + 1):
+        extra = max(0., allowance - index * step_xy)
+        expanded = outside.buffer(radius + extra, quad_segs=8)
+        pieces = expanded.geoms if expanded.geom_type == "MultiPolygon" else [expanded]
+        rings.extend(list(orient(piece, sign=-1. if clockwise else 1.).exterior.coords)
+                     for piece in pieces)
+    if sum(map(len, rings)) * z_passes > 90000:
+        raise ValueError("Zu viele Bahnpunkte. Modell oder Zustellungen vereinfachen.")
+    paths = [[(x, y, -min(depth, (layer + 1) * step_z)) for x, y in ring]
+             for layer in range(z_passes) for ring in rings]
+    return paths, width * sy / sx
