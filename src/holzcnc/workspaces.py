@@ -1,9 +1,9 @@
 """Main window layout. All workspaces share one scene and one transport."""
 from PySide6.QtCore import Qt
 from PySide6.QtWidgets import (
-    QButtonGroup, QCheckBox, QComboBox, QFrame, QGridLayout, QHBoxLayout,
+    QButtonGroup, QCheckBox, QComboBox, QFrame, QGridLayout, QHBoxLayout, QHeaderView,
     QLabel, QListWidget, QProgressBar, QPushButton, QSizePolicy, QSlider,
-    QStackedWidget, QTabWidget, QVBoxLayout, QWidget,
+    QStackedWidget, QTreeWidget, QTabWidget, QVBoxLayout, QWidget,
 )
 from .scene import View
 
@@ -84,23 +84,54 @@ def machine(win):
     model = card(body, 1)
     head = row(model)
     label(head, win.profile["machine"]["name"], "file")
+    if "vm" in win.profile:
+        button(head, "Maschinendaten …", win.show_machine)
     head.addStretch()
     win.machine_view = View(machine_only=True)
+    setter = win.profile["machine"].get("tool_setter", {})
+    if "xy_mm" in setter and "contact_z_mm" in setter:
+        win.machine_view.tool_setter_position = (*setter["xy_mm"], setter["contact_z_mm"])
+    win.machine_view.support_rail_z = win.support_rail_z
     view_controls(head, win.machine_view)
     model.addWidget(win.machine_view, 1)
 
     panel = card(body)
-    panel.parentWidget().setMaximumWidth(335)
-    if "vm" in win.profile:
-        button(panel, "Maschinendaten …", win.show_machine)
-    button(panel, "Arbeitsraum und Nullpunkt …", win.edit_machine_envelope)
-    if win.profile.get("hardware", {}).get("adapter") == "XpertLINK":
+    panel.parentWidget().setFixedWidth(318)
+    xpert = win.profile.get("hardware", {}).get("adapter") == "XpertLINK"
+    label(panel, "LIVE-DATEN", "section")
+    if xpert:
         from .live_monitor import LivePanel
-        from .xpert_dialog import XpertDialog
-        label(panel, "LIVE-POSITION", "section")
         panel.addWidget(LivePanel(win))
-        button(panel, "USB-Diagnose …", lambda: XpertDialog(win).exec())
+    else:
+        label(panel, "X —\nY —\nZ —", "coords")
+    panel.addSpacing(8)
+    label(panel, "EINGESPANNTES WERKZEUG", "section")
+    win.machine_tool_combo = QComboBox()
+    win.machine_tool_combo.setSizeAdjustPolicy(QComboBox.AdjustToMinimumContentsLengthWithIcon)
+    win.machine_tool_combo.currentIndexChanged.connect(win.show_machine_tool)
+    panel.addWidget(win.machine_tool_combo)
+    win.machine_tool_length = label(panel)
+    tools = row(panel)
+    button(tools, "Werkzeug erstellen …", win.create_tool)
+    button(tools, "Bearbeiten …", win.edit_tools)
+    panel.addSpacing(8)
+    button(panel, "Rastergrundplatte erstellen …", win.create_fixture_plate)
+    label(panel, "WERKSTÜCKNULLPUNKT", "section")
+    win.machine_offset_combo = QComboBox()
+    win.machine_offset_combo.setSizeAdjustPolicy(QComboBox.AdjustToMinimumContentsLengthWithIcon)
+    win.machine_offset_combo.setToolTip("Gespeicherte absolute Maschinenposition des Werkstücknullpunkts")
+    win.machine_offset_combo.currentIndexChanged.connect(win.select_work_offset)
+    panel.addWidget(win.machine_offset_combo)
+    offsets = row(panel)
+    button(offsets, "Nullpunkt erstellen …", win.create_work_offset)
+    button(offsets, "Bearbeiten …", win.edit_work_offsets)
     panel.addStretch()
+
+    details = row(panel)
+    button(details, "Verfahrwege …", win.edit_machine_envelope)
+    if xpert:
+        from .xpert_dialog import XpertDialog
+        button(details, "USB-Diagnose …", lambda: XpertDialog(win).exec())
 
 
 def simulation(win):
@@ -115,6 +146,7 @@ def simulation(win):
     scene_layout.setContentsMargins(14, 12, 14, 12)
     scene_layout.setSpacing(10)
     scene(win, scene_layout)
+    win.view.support_rail_z = win.support_rail_z
     panel = card(body)
     if win.profile.get("hardware", {}).get("adapter") == "XpertLINK":
         from .luftlauf import LuftlaufDialog
@@ -193,15 +225,21 @@ def programming(win):
     job_panel = QWidget()
     tabs.insertTab(1, job_panel, "Fräsjobs")
     job_layout = QVBoxLayout(job_panel)
-    win.program_jobs = QListWidget(objectName="sources")
+    win.program_jobs = QTreeWidget()
+    win.program_jobs.setHeaderLabels(["Fräsjob / Element", "Status", "X abs.", "Y abs.", "Z abs."])
+    win.program_jobs.header().setStretchLastSection(False)
+    win.program_jobs.header().setSectionResizeMode(QHeaderView.ResizeToContents)
+    win.program_jobs.setContextMenuPolicy(Qt.CustomContextMenu)
+    win.program_jobs.customContextMenuRequested.connect(win.job_context_menu)
     win.program_jobs.setMinimumWidth(280)
-    win.program_jobs.itemDoubleClicked.connect(lambda _: win.open_selected_job())
+    win.program_jobs.itemDoubleClicked.connect(win.open_selected_job)
     job_layout.addWidget(win.program_jobs, 1)
     win.program_jobs_hint = label(job_layout, "Noch keine Fräsjobs.")
     win.program_jobs_hint.setWordWrap(True)
     button(job_layout, "Fräsjob erstellen", win.create_element_job, "accent")
+    button(job_layout, "Modell aus Rohteil bearbeiten …", win.create_model_jobs)
     win.plan_button = button(job_layout, "Jobliste (0)", win.open_planner)
-    button(job_layout, "Werkzeugbibliothek …", win.edit_tools)
+    button(job_layout, "Werkzeuge bearbeiten …", win.edit_tools)
     tabs.setCurrentWidget(job_panel)
     panel = QVBoxLayout(program)
     head = row(panel)
@@ -216,7 +254,14 @@ def programming(win):
     panel.addWidget(win.lines,1)
     button(panel, "NC öffnen …", win.choose)
     win.save_action = button(panel, "Berechnete Bahn speichern …", win.save_simulation)
-    win.transfer_action = button(panel, "Für XpertMILL bereitstellen …", win.export_xpertmill)
+    win.order_action = button(panel, "Auftrag an XP übergeben", win.publish_xp_order)
+    win.transfer_action = button(panel, "Einzelne NC-Datei exportieren …", win.export_xpertmill)
+    win.s4m_action = button(panel, "S4M-Geometrie exportieren …", win.export_s4m_geometry)
+    if win.installed:
+        from .installed_vm import open_xpertmill
+
+        button(panel, "XpertMILL öffnen", lambda: open_xpertmill(win))
+    win.s4m_action.setEnabled(False)
     win.save_action.setEnabled(False)
     win.transfer_action.setEnabled(False)
 
@@ -296,22 +341,13 @@ def elements(win):
     from .organizer import Organizer
 
     win.organizer = Organizer(win)
-    actions = win.organizer.actions
-    first = row(actions)
-    button(first, "Linie zeichnen", win.organizer.line)
-    button(first, "Bild laden …", lambda: win.organizer.import_asset(False))
-    button(first, "3D-Modell laden …", win.organizer.model)
-    second = row(actions)
-    button(second, "Linien verbinden …", win.organizer.combine)
-    button(second, "Rohteil einrichten …", lambda: win.edit_stock(show_material=False))
-    win.canvas_machine = QCheckBox("Maschine")
-    win.canvas_machine.setChecked(True)
-    second.addWidget(win.canvas_machine)
-    win.canvas_machine.toggled.connect(win.program_canvas_machine.setChecked)
-    win.program_canvas_machine.toggled.connect(win.canvas_machine.setChecked)
-    win.canvas_machine.toggled.connect(win.organizer.canvas.set_machine_visible)
-    win.create_job_button = button(actions, "Fräsjob erstellen", win.create_element_job, "accent")
-    win.create_job_button.setToolTip("Erstellt einen Fräsjob für das ausgewählte Element.")
+    win.organizer.support_rail_z = win.support_rail_z
+    win.organizer.stock_requested.connect(lambda: win.edit_stock(show_material=False))
+    win.organizer.job_requested.connect(win.create_element_job)
+    win.organizer.model_jobs_requested.connect(win.create_model_jobs)
+    canvas = win.organizer.canvas
+    win.program_canvas_machine.toggled.connect(canvas.set_machine_visible)
+    canvas.machine_visibility_changed.connect(win.program_canvas_machine.setChecked)
     win.pages.addWidget(win.organizer)
 
 
@@ -326,13 +362,14 @@ def build(win):
     header.addStretch()
     win.navigation = QButtonGroup(win)
     win.pages = QStackedWidget()
-    for i,title in enumerate(["Maschine","Programmierung","Simulation","Elemente"]):
-        tab = QPushButton(title,objectName="nav")
+    order = ((0, "Maschine"), (3, "Elemente"), (1, "Programmierung"), (2, "Simulation"))
+    for shortcut, (page_id, title) in enumerate(order, 1):
+        tab = QPushButton(title, objectName="nav")
         tab.setCheckable(True)
-        tab.setShortcut(f"Alt+{i+1}")
-        tab.setToolTip(f"{title}  ·  Alt+{i+1}")
+        tab.setShortcut(f"Alt+{shortcut}")
+        tab.setToolTip(f"{title}  ·  Alt+{shortcut}")
         tab.setCursor(Qt.PointingHandCursor)
-        win.navigation.addButton(tab,i)
+        win.navigation.addButton(tab, page_id)
         header.addWidget(tab)
     header.addStretch()
     button(header, "Projekt öffnen …", win.open_project).setShortcut("Ctrl+O")

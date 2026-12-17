@@ -3,13 +3,23 @@ from math import cos, sin, radians
 from PySide6.QtCore import QPointF, Qt, Signal
 from PySide6.QtGui import QColor, QPainter, QPen, QPolygonF, QPixmap
 from PySide6.QtWidgets import QWidget
-from .machine_view import draw_machine, draw_reference, machine_bed, machine_corners, parked_position
+from .machine_view import (FIXTURE_COLOR, STOCK_COLOR, draw_elements, draw_machine,
+                           draw_position_marker, draw_reference, draw_setup_bodies, draw_tool_setter,
+                           draw_work_origins, machine_bed, machine_corners, parked_position)
+from .work_offsets import coordinates
 
 
 class View(QWidget):
     cutter = None
     envelope = None
     machine_stock = None
+    machine_origins = None
+    tool_setter_position = None
+    support_rail_z = None
+    mounted_tool = None
+    fixtures = ()
+    elements = ()
+    element_corners = ()
     show_envelope = False
     material_mode = False
     material_key = None
@@ -76,13 +86,34 @@ class View(QWidget):
         p.fillRect(self.rect(), QColor("#101a25"))
         if self.machine_only and self.envelope:
             p.setRenderHint(QPainter.Antialiasing)
-            bed = machine_bed(self.envelope, self.machine_stock)
-            screen, _, camera = self.projection(machine_corners(self.envelope, bed))
-            draw_machine(p, self.envelope, bed, self.machine_position(bed), screen, camera)
+            bed = self.machine_bed_z(self.machine_stock)
+            position = self.machine_position(bed)
+            bodies = self.setup_bodies(self.machine_stock)
+            corners = [*machine_corners(self.envelope, bed), *self.setup_corners(bodies),
+                       *self.element_corners]
+            screen, scale, camera = self.projection(corners)
+            draw_machine(p, self.envelope, bed, position, screen, camera, parts=(0,))
+            draw_setup_bodies(p, bodies, screen, camera)
+            if self.tool_setter_position is not None:
+                probe_tip = self.absolute_to_scene(self.tool_setter_position)
+                draw_tool_setter(p, probe_tip, bed, screen, camera)
+            draw_machine(p, self.envelope, bed, position, screen, camera, parts=(1, 2, 3))
             draw_reference(p, self.envelope, screen)
+            if self.mounted_tool is not None:
+                pitch = radians(self.pitch)
+                self.draw_cutter(p, screen(position), scale, sin(pitch), cos(pitch),
+                                 tool=self.mounted_tool, preview_length=12.)
+                draw_position_marker(p, screen(position), f"T{self.mounted_tool.number:02}", "#8fd0ff")
+            draw_elements(p, self.elements, screen)
+            draw_work_origins(p, self.envelope, self.machine_origins or {}, screen)
             p.setPen(QColor("#cad9e8"))
             p.drawText(16, 25, f"{self.plane}   /   Maschinenmodell")
-        elif self.material_mode:
+            if self.support_rail_z is not None:
+                p.drawText(16, 67, f"Spannschienen · absolut Z{self.support_rail_z:g} mm")
+            if self.envelope.work_origin is not None:
+                name = self.envelope.active_origin or "Projekt-Nullpunkt"
+                p.drawText(16, 46, f"{name}  ·  {coordinates(self.envelope.work_origin)} mm")
+        elif self.material_mode and self.machine_stock is not None:
             from .material_view import draw_material
             p.setRenderHint(QPainter.Antialiasing)
             p.setRenderHint(QPainter.SmoothPixmapTransform)
@@ -90,6 +121,12 @@ class View(QWidget):
         elif self.sim:
             self.draw(p)
         p.end()
+
+    def absolute_to_scene(self, position):
+        return tuple(value + lower for value, (lower, _) in zip(position, self.envelope.bounds))
+
+    def machine_bed_z(self, stock):
+        return machine_bed(self.envelope, stock, support_rail_z=self.support_rail_z)
 
     def projection(self, corners):
         a, b = radians(self.yaw), radians(self.pitch)
@@ -129,6 +166,17 @@ class View(QWidget):
                 a[axis], b[axis] = self.envelope.bounds[axis]
                 painter.drawLine(screen(a), screen(b))
 
+    def setup_bodies(self, stock):
+        fixtures = [(body, FIXTURE_COLOR) for body in self.fixtures]
+        return ([(stock, STOCK_COLOR)] if stock else []) + fixtures
+
+    @staticmethod
+    def setup_corners(bodies):
+        for body, _ in bodies:
+            yield from product((body.x, body.x + body.width),
+                               (body.y, body.y + body.height),
+                               (body.top - body.thickness, body.top))
+
     def draw(self, p):
         p.setRenderHint(QPainter.Antialiasing)
         a, b = radians(self.yaw), radians(self.pitch)
@@ -139,17 +187,18 @@ class View(QWidget):
         zs = self.zrange
         corners = list(product((x0-margin, x1+margin), (y0-margin, y1+margin),
                                (min(-.2*u, min(zs)), max(zs)+.3*u)))
-        stock = self.removal.stock if self.stock and hasattr(self, "removal") else None
-        if stock:
-            corners.extend(product((stock.x, stock.x + stock.width),
-                                   (stock.y, stock.y + stock.height),
-                                   (stock.top - stock.thickness, stock.top)))
+        stock = self.machine_stock if self.stock else None
+        bodies = self.setup_bodies(stock)
+        corners.extend(self.setup_corners(bodies))
+        corners.extend(self.element_corners)
         envelope = self.envelope
+        if envelope and envelope.work_origin is not None:
+            corners.append((0., 0., 0.))
         model = envelope is not None and self.show_machine
         if self.show_envelope and envelope:
             corners.extend(product(*envelope.bounds))
         if model:
-            bed = machine_bed(envelope, self.removal.stock)
+            bed = self.machine_bed_z(self.machine_stock)
             corners.extend(machine_corners(envelope, bed))
         screen, scale, camera = self.projection(corners)
 
@@ -160,26 +209,10 @@ class View(QWidget):
             p.setPen(pen)
             p.drawLine(a,b)
 
-        def draw_stock(stock):
-            x, y = stock.x, stock.y
-            right, back = x + stock.width, y + stock.height
-            top, bottom = stock.top, stock.top - stock.thickness
-            ring = [(x, y), (right, y), (right, back), (x, back)]
-            colors = ("#785a40", "#58402e", "#463426")
-            def face(points, color):
-                p.setPen(QPen(QColor("#162536"),1))
-                p.setBrush(QColor(color))
-                p.drawPolygon(QPolygonF([screen(pt) for pt in points]))
-            for i, visible in enumerate((ca,sa,-ca,-sa)):
-                if visible > 0:
-                    v, w = ring[i], ring[(i+1)%4]
-                    face([(*v,top),(*w,top),(*w,bottom),(*v,bottom)],colors[1+i%2])
-            face([(*v,top if sb >= 0 else bottom) for v in ring],colors[0])
-
         key = (self.size(), self.yaw, self.pitch, self.zoom, self.pan.x(),
                self.pan.y(), self.stock, self.devicePixelRatioF(),
                self.show_envelope, self.show_machine, self.envelope,
-               self.removal.stock if model else None, stock)
+               self.machine_stock if model else None, stock, self.fixtures)
         canvas = p
         if key != self.cache_key or self.painted > self.sim.index:
             ratio = self.devicePixelRatioF()
@@ -190,8 +223,8 @@ class View(QWidget):
             p.setRenderHint(QPainter.Antialiasing)
             if model:
                 draw_machine(p, envelope, bed, (0, 0, 0), screen, camera, parts=(0,))
-            if stock:
-                draw_stock(stock)
+            draw_setup_bodies(p, bodies, screen, camera)
+            draw_elements(p, self.elements, screen)
 
             if envelope and self.show_envelope:
                 self.draw_envelope(p, screen)
@@ -221,6 +254,7 @@ class View(QWidget):
             p.restore()
         if envelope and (model or self.show_envelope):
             draw_reference(p, envelope, screen)
+        draw_work_origins(p, envelope, self.machine_origins or {}, screen)
         if not self.sim.moves and not self.sim.manual:
             return
 
@@ -253,16 +287,16 @@ class View(QWidget):
         p.setPen(QColor("#cad9e8"))
         p.drawText(16,25,f"{self.plane}   /   Bahn   {x1-x0:.2f} × {y1-y0:.2f} mm (XY)")
 
-    def draw_cutter(self,p,tip,scale,sb,cb):
+    def draw_cutter(self, p, tip, scale, sb, cb, *, tool=None, preview_length=0.):
         import numpy as np
         import cv2
         from PySide6.QtGui import QLinearGradient
-        tool = self.cutter
+        tool = tool or self.cutter
         r = tool.radius
         radii = np.linspace(0,r,32)
         h = tool.height(radii)
         radii = np.append(radii,r)[:,None]
-        h = np.append(h,h[-1]+1.6*r)[:,None]
+        h = np.append(h, max(preview_length, h[-1] + 1.6*r))[:, None]
         angle = np.linspace(0,2*np.pi,48)
         x = radii*np.cos(angle)
         y = radii*np.sin(angle)*sb-h*cb

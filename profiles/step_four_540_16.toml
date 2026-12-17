@@ -8,6 +8,14 @@ model = "Basic 540-16"
 year = 2009
 type = "Fräs- und Gravieranlage"
 
+# Absolute Auflagehöhe nach Angabe des Bedieners.
+support_rail_z_mm = 8.0
+
+# XY aus XpertMILL. Absolute Kontakt-Z-Höhe näherungsweise nach Angabe des Bedieners.
+[machine.tool_setter]
+xy_mm = [3.44, 307.9]
+contact_z_mm = 16.0
+
 [controller]
 driver = "simulator"
 hardware_verified = false

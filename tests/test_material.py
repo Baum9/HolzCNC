@@ -102,8 +102,14 @@ def test_window_material():
     win.load(ROOT / "examples/ABTRAG.NC")
     win.show_material_removal()
     setup = StockDialog(win)
+    setup.on_rails.setChecked(False)
     setup.auto()
-    assert setup.stock()==win.view.removal.stock
+    assert setup.stock() == win.view.removal.stock
+
+    setup.on_rails.setChecked(True)
+    stock = setup.stock()
+    absolute_top = win.organizer.envelope.machine_coordinates((stock.x, stock.y, stock.top))[2]
+    assert absolute_top == win.support_rail_z + stock.thickness
     win.finish_stock.click()
     assert win.view.removal.volume>0
     for name in ("ISO","XY","XZ","YZ"):

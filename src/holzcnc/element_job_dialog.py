@@ -1,5 +1,5 @@
 ﻿from PySide6.QtCore import Qt
-from PySide6.QtWidgets import (QAbstractItemView, QComboBox, QDialog, QDialogButtonBox,
+from PySide6.QtWidgets import (QAbstractItemView, QCheckBox, QComboBox, QDialog, QDialogButtonBox,
     QDoubleSpinBox, QFormLayout, QLineEdit, QListWidget, QListWidgetItem, QVBoxLayout)
 
 from .tools import from_source
@@ -50,10 +50,12 @@ def contour_parameters(parent, tools, name, previous):
         chooser.setCurrentIndex(chooser.findData(old_tool))
     form.addRow('Werkzeug', chooser)
     previous_settings = (previous.parameters or previous.settings) if previous else {}
+    drawing = QCheckBox('Zeichnen auf der Oberfläche · Spindel aus')
+    form.addRow(drawing)
     fields = {}
     for key, label, default, minimum, maximum in (
         ('depth', 'Tiefe (mm)', 1., .001, 1000.),
-        ('clearance', 'Rückzug (mm)', 5., .1, 1000.),
+        ('clearance', 'Freihöhe über Z-Bezug (mm)', 5., .1, 1000.),
         ('feed', 'Vorschub (mm/min)', 450., 1., 50000.),
         ('plunge', 'Eintauchvorschub (mm/min)', 150., 1., 50000.),
         ('rpm', 'Drehzahl (U/min)', 10000., 1., 100000.),
@@ -61,12 +63,20 @@ def contour_parameters(parent, tools, name, previous):
         field = QDoubleSpinBox()
         field.setRange(minimum, maximum)
         field.setDecimals(3 if key in ('depth', 'clearance') else 0)
-        field.setValue(previous_settings.get(key, default))
+        value = previous_settings.get(key, default)
+        if previous_settings.get('draw') and key in ('depth', 'rpm'):
+            value = default
+        field.setValue(value)
         fields[key] = field
         form.addRow(label, field)
+    for key in ('depth', 'rpm'):
+        drawing.toggled.connect(fields[key].setDisabled)
+    drawing.setChecked(previous_settings.get('draw', False))
     buttons(dialog, form)
     if not dialog.exec():
         return None
     settings = {key: field.value() for key, field in fields.items()}
+    if drawing.isChecked():
+        settings.update(depth=0., rpm=0, draw=True)
     settings.update(x=0., y=0., z=0., mode=0, entry=0, length=1.)
     return name_field.text(), chooser.currentData(), settings

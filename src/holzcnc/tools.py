@@ -1,6 +1,8 @@
 """Immutable simulation tools. NC snapshots remain independent of library edits."""
 from dataclasses import dataclass, asdict
 from math import tan, radians, isfinite
+from pathlib import Path
+from tempfile import NamedTemporaryFile
 import json
 import numpy as np
 
@@ -95,7 +97,14 @@ def library(path, tools=None):
         raise ValueError("Mindestens ein Werkzeug und eindeutige T-Nummern erforderlich.")
     tools = sorted(tools,key=lambda t:t.number)
     if write:
-        temp = path.with_suffix(".json.tmp")
-        temp.write_text(json.dumps([asdict(t) for t in tools],ensure_ascii=False,indent=2),encoding="utf8")
-        temp.replace(path)
+        path.parent.mkdir(parents=True, exist_ok=True)
+        data = json.dumps([asdict(tool) for tool in tools], ensure_ascii=False, indent=2)
+        stream = NamedTemporaryFile(dir=path.parent, encoding='utf-8', mode='w', delete=False)
+        temporary = Path(stream.name)
+        try:
+            with stream:
+                stream.write(data)
+            temporary.replace(path)
+        finally:
+            temporary.unlink(missing_ok=True)
     return tools

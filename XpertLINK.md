@@ -151,3 +151,11 @@ und die tatsächliche Positionsquelle. Keine davon aus dem Dateinamen oder einer
 - [Oracle VirtualBox 7.2, VBoxManage controlvm usbattach](https://docs.oracle.com/en/virtualization/virtualbox/7.2/user/vboxmanage.html)
 - [VirtualBox-Quelltext zum PCAPNG-Format](https://github.com/mirror/vbox/blob/master/src/VBox/Devices/USB/VUSBSnifferPcapNg.cpp)
 - [USBPcap-Format](https://desowin.org/usbpcap/captureformat.html)
+
+## 16.12.2026 · USB-Aufnahme für den Werkzeugtest vorbereiten
+
+Der XpertMILL-Dialog **Werkzeugtestkonfiguration** wurde als Ausgangsstand dokumentiert; eine Antastung ist nicht erfolgt. Für den USB-Vergleich gilt der Ablauf oben: die VM starten, den Aufnahmeaufruf ohne Schalter nur zur Prüfung verwenden und erst nach VM-Status `running` sowie genau einem XpertLINK 03EB:0921 mit Host-Status `Available` die Aufnahme explizit starten. Der Schalter `-Aufnehmen` hängt das Gerät an die VM und erstellt eine PCAPNG-Datei; das ist keine read-only Prüfung.
+
+Read-only VBoxManage-Vorprüfung: XP-32-Bit-VM war `poweroff`; der Host listete den XpertLINK als `Unavailable`. Daher kein Mitschnitt und keine Gerätezuordnung. Ein Aufruf des Skripts ohne `-Aufnehmen` wurde in dieser PowerShell durch die Ausführungsrichtlinie blockiert; dieselbe Statusinformation wurde direkt mit `VBoxManage showvminfo` und `list usbhost` gelesen. Keine Richtlinie geändert.
+
+Für einen späteren Einzelversuch: vor dem Antasten eine ruhige Ausgangsphase mitschneiden, sichtbare Einstellung und Zeitpunkt festhalten, nur den einen Testvorgang auslösen, Rückmeldung und automatische Z-Bewegung zeitlich markieren, danach eine ruhige Endphase erfassen. USB-Daten korrelieren eine Host-/Controllerkommunikation, beweisen aber weder elektrischen Kontakt am Werkzeugschalter noch eine tatsächliche mechanische Z-Bewegung. Rohdatei sichern und Offline-Analyse verwenden.

@@ -15,7 +15,8 @@ class Planner(QDialog):
         self.resize(820,500)
         self.jobs = parent.jobs.copy()
         self.nodes = parent.organizer.nodes.copy()
-        self.tools = parent.tools
+        preferred = parent.selected_machine_tool
+        self.tools = sorted(parent.tools, key=lambda tool: tool != preferred)
         self.root = parent.root
         lay = QVBoxLayout(self)
         lay.setSpacing(12)
@@ -46,7 +47,8 @@ class Planner(QDialog):
                                   ("Als alten Plan speichern \u2026", self.save_plan)])
         add = QHBoxLayout()
         lay.addLayout(add)
-        button(add, "+ Fr\u00e4sjob", self.element_job).setObjectName("accent")
+        button(add, "+ Fr\u00e4sjob", lambda: self.element_job()).setObjectName("accent")
+        button(add, "Modell aus Rohteil …", lambda: self.model_jobs())
         actions(add, "Weitere Schritte", [("NC-Datei \u2026", self.nc),
                 ("Programmstopp", lambda: self.append(Job("Auf Weiter warten", "stop"))),
                 ("Zeitpause \u2026", lambda: self.wait())])
@@ -98,7 +100,7 @@ class Planner(QDialog):
                     kind = "3D" if j.kind=="model" else "Kontur" if j.settings.get("mode")==0 else "Schraffur"
                 fields = [kind,f"T{tool.number:02}",f"{j.settings['rpm']:g}",f"{j.settings['feed']:g}"]
             else:
-                fields = [{"wait":f"{j.seconds:g} s","stop":"Stopp · M0","nc":"NC-Programm"}[j.kind],"–","–","–"]
+                fields = [{"wait":f"{j.seconds:g} s","stop":"Stopp · M0","nc":"NC-Programm","plate":"Grundplatte"}[j.kind],"–","–","–"]
             item = QTreeWidgetItem([f"{n:02}",j.name,*fields,", ".join(names.get(key, "Fehlt") for key in references(j))])
             item.setToolTip(1,j.path or j.name)
             self.items.addTopLevelItem(item)
@@ -157,7 +159,7 @@ class Planner(QDialog):
         j = self.jobs[i]
         if j.kind=="wait":
             self.wait(i)
-        elif j.kind in ("stop","nc"):
+        elif j.kind in ("stop","nc","plate"):
             name,ok = QInputDialog.getText(self,"Job","Hinweis für die Pause" if j.kind=="stop" else "Name",text=j.name)
             if ok and name.strip():
                 self.jobs[i] = replace(j,name=name.strip())
@@ -167,10 +169,34 @@ class Planner(QDialog):
         else:
             self.asset(j.kind=="model",i)
 
+    def model_jobs(self, index=None, preferred=None):
+        from .model_jobs_dialog import ModelJobsDialog
+        from .organizer import children
+        models = [n for n in children(self.nodes) if n['kind'] == 'model']
+        blank = next((n for n in children(self.nodes) if n['kind'] == 'stock'), None)
+        if not models or blank is None:
+            QMessageBox.information(self, "Modellbearbeitung",
+                                    "Unter Elemente ein Modell laden und im Menü Rohteil "
+                                    "„Rohteil mit Aufmaß um Modell“ wählen.")
+            return False
+        previous = self.jobs[index] if index is not None else None
+        dialog = ModelJobsDialog(self, models, blank, self.tools, preferred, previous)
+        if not dialog.exec():
+            return False
+        if index is None:
+            index = len(self.jobs)
+            self.jobs.extend(dialog.jobs)
+        else:
+            self.jobs[index] = dialog.jobs[0]
+        self.refresh(index)
+        return True
+
     def element_job(self, i=None, *, picked=None):
         from .element_job_dialog import choose_elements, contour_parameters
         from .organizer import children
         from .project import asset_data, element_job, references
+        if i is not None and (self.jobs[i].parameters or {}).get('stock_operation'):
+            return self.model_jobs(i)
         elements = [node for node in children(self.nodes)
                     if node['kind'] in ('line', 'surface', 'image', 'model')]
         if not elements:
@@ -252,10 +278,13 @@ class Planner(QDialog):
 
     def apply(self):
         try:
-            from .project import job_state
-            if any(job_state(j,self.nodes) in ('stale','missing') for j in self.jobs):
-                raise ValueError('Element ge?ndert oder fehlt. Betroffene Jobs bearbeiten und neu berechnen.')
-            self.source = assemble(self.jobs)
+            from .project import job_state, rebuild_element_job
+            jobs = self.jobs.copy()
+            for index, job in enumerate(jobs):
+                if job_state(job, self.nodes) in ('stale', 'missing'):
+                    jobs[index] = rebuild_element_job(job, self.nodes)
+            self.source = assemble(jobs)
+            self.jobs = jobs
         except ValueError as e:
             QMessageBox.warning(self,"Jobplan prüfen",str(e))
             return

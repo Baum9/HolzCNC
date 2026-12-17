@@ -52,8 +52,8 @@ def test_navigation_keeps_simulation_and_tools(monkeypatch):
     win.reset()
     win.close()
 
-def test_toolbar_creates_job_for_selected_element(monkeypatch):
-    from PySide6.QtWidgets import QApplication
+def test_programming_creates_job_for_selected_element(monkeypatch):
+    from PySide6.QtWidgets import QApplication, QPushButton
     from holzcnc.gui import Window
     from holzcnc.planner import Planner
     from holzcnc import element_job_dialog
@@ -79,7 +79,11 @@ def test_toolbar_creates_job_for_selected_element(monkeypatch):
     monkeypatch.setattr(element_job_dialog, 'contour_parameters',
                         lambda *args: ('Kontur', win.tools[0], settings))
     monkeypatch.setattr(Planner, 'exec', accept_plan)
-    win.create_job_button.click()
+    win.show()
+    win.navigation.button(1).click()
+    create_job = next(button for button in win.findChildren(QPushButton)
+                      if button.text() == 'Fräsjob erstellen' and button.isVisible())
+    create_job.click()
     assert win.pages.currentIndex() == 2
     assert win.jobs[0].element_id == 'selected'
     assert any(move.end == (20., 5., -2.) for move in win.sim.moves)
@@ -107,7 +111,8 @@ def test_programming_shares_workspace_and_preview_with_project_stock():
     win.planes.setCurrentText('XY')
     app.processEvents()
     win.view.grab()
-    assert win.view.cache_key[-1] == stock
+    assert win.view.cache_key is not None
+    assert win.view.machine_stock == win.organizer.preview_stock == stock
 
     win.navigation.button(2).click()
     assert win.sim_scene_host.indexOf(win.scene_card) >= 0

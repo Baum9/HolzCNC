@@ -29,6 +29,54 @@ def import_element(path, model, width=None):
     return node
 
 
+def import_contours(path):
+    """Extract closed planar feed paths. Rapids mark boundaries between contours."""
+    from math import dist
+    from shapely.geometry import Polygon
+    from .gcode import parse
+
+    path = Path(path)
+    with path.open('rb') as stream:
+        raw = stream.read(4 * 1024 * 1024 + 1)
+    if len(raw) > 4 * 1024 * 1024:
+        raise ValueError('Konturdatei ist größer als 4 MiB.')
+    try:
+        source = raw.decode('utf-8-sig')
+    except UnicodeDecodeError:
+        source = raw.decode('cp1252')
+    paths = []
+    for move in parse(source, initial_feed=1.):
+        if move.dwell:
+            continue
+        if move.rapid or move.end[:2] == move.start[:2]:
+            if paths and paths[-1]:
+                paths.append([])
+            continue
+        if abs(move.start[2] - move.end[2]) > 1e-6:
+            raise ValueError('Die Konturen müssen in XY-Ebenen liegen. Fertige Bahnen über NC öffnen laden.')
+        if not paths:
+            paths.append([])
+        if not paths[-1]:
+            paths[-1].append(move.start)
+        paths[-1].append(move.end)
+
+    elements = []
+    for points in filter(None, paths):
+        if (len(points) < 4 or dist(points[0], points[-1]) > 1e-6
+                or not Polygon([point[:2] for point in points]).is_valid):
+            raise ValueError('Die Datei muss geschlossene, kreuzungsfreie XY-Konturen enthalten.')
+        origin = points[0]
+        elements.append({'id': uuid4().hex, 'kind': 'surface',
+                         'name': f'{path.stem} · {len(elements) + 1}',
+                         'offset': [origin[0], origin[1], 0.],
+                         'points': [[x - origin[0], y - origin[1], 0.] for x, y, _ in points[:-1]]})
+    if not elements:
+        raise ValueError('Keine geschlossene XY-Kontur gefunden.')
+    if len(elements) == 1:
+        elements[0]['name'] = path.stem
+    return elements
+
+
 def image_data(node):
     shape = node.get('shape')
     if (not isinstance(shape, list) or len(shape) != 2

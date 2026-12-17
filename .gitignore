@@ -2,3 +2,10 @@
 __pycache__/
 .pytest_cache/
 XpertLINK-Daten/
+/profiles/work_offsets.json
+/profiles/work_offsets.json.lock
+/XpertMILL-Import/*/
+/XpertMILL-Rueckgabe/
+/dist/
+/pytest_xpert_*/
+/XpertMILL-Import/*.iso

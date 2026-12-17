@@ -38,6 +38,32 @@ def test_geometry_change_disables_stale_simulation():
     assert win.organizer.canvas.grab().width()>0
     win.close()
 
+def test_changed_reference_updates_cut_height_and_job_browser():
+    from pathlib import Path
+    from PySide6.QtWidgets import QApplication
+    from holzcnc.gui import Window
+
+    app = QApplication.instance() or QApplication([])
+    win = Window(Path(__file__).resolve().parents[1])
+    node = dict(id='one', kind='line', name='Kante', offset=[0., 0., 0.],
+                points=[[0., 0., 0.], [12., 0., 0.]])
+    win.organizer.nodes = [node]
+    win.organizer.refresh()
+    job = line_job(node, DEFAULTS[0], depth=2)
+    win.apply_plan([job], assemble([job]))
+    node['offset'][2] = 7
+    win.organizer.changed.emit()
+    assert win.rebuild_timer.isActive()
+    win.rebuild_timer.stop()
+    win.rebuild_timer.timeout.emit()
+    assert win.jobs[0].parameters == job.parameters
+    assert win.program_jobs.topLevelItem(0).text(1) == 'Berechnet'
+    assert win.program_jobs.topLevelItem(0).child(0).text(0) == 'Kante'
+    assert (12., 0., 5.) in [move.end for move in win.sim.moves if not move.rapid]
+    assert win.save_action.isEnabled() and win.play.isEnabled()
+    win.close()
+
+
 def test_project_stock_tracks_element_and_survives_reload():
     from pathlib import Path
     from PySide6.QtWidgets import QApplication
@@ -52,7 +78,8 @@ def test_project_stock_tracks_element_and_survives_reload():
     assert win.view.removal.stock == stock
 
     stock_row = win.organizer.tree.currentItem()
-    stock_row.setText(3, '5')
+    absolute_top = win.organizer.envelope.machine_coordinates((stock.x, stock.y, 5))[2]
+    stock_row.setText(3, str(absolute_top))
     moved = Stock(14, 25, 100, 55, 18, 5, 192)
     assert win.view.removal.stock == moved
 

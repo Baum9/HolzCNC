@@ -42,10 +42,15 @@ def arc_points(start, end, i, j, clockwise, fail):
     yield end
 
 
-def parse(source: str) -> list[Move]:
+def block_code(raw: str) -> str:
+    # Semicolons in parenthesized comments do not end a block.
+    return re.sub(r"\([^()]*\)", " ", raw).partition(";")[0].strip()
+
+
+def parse(source: str, *, initial_feed=None) -> list[Move]:
     pos = (0., 0., 0.)
     moves = []
-    absolute, scale, mode, feed = True, 1., None, None
+    absolute, scale, mode, feed = True, 1., None, initial_feed
     ended = spindle = False
     speed = 0.
     selected = tool = None
@@ -53,8 +58,7 @@ def parse(source: str) -> list[Move]:
         def fail(reason):
             raise ValueError(f"Zeile {line} · {reason}")
 
-        # Semicolons in parenthesized comments do not end a block.
-        code = re.sub(r"\([^()]*\)", " ", raw).partition(";")[0].strip().upper()
+        code = block_code(raw).upper()
         if not code or code == "%":
             continue
         if ended:

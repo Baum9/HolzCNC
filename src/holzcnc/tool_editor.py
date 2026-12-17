@@ -38,22 +38,25 @@ class Profile(QWidget):
 
 
 class ToolEditor(QDialog):
-    def __init__(self,parent):
+    def __init__(self, parent, *, create=False):
         super().__init__(parent)
-        self.setWindowTitle("HolzCNC   /   Werkzeugverwaltung")
+        self.setWindowTitle("Werkzeug erstellen" if create else "Werkzeuge bearbeiten")
         self.tools = parent.tools.copy()
         self.path = parent.tool_path
         outer = QVBoxLayout(self)
         layout = QHBoxLayout()
         outer.addLayout(layout)
-        left = QVBoxLayout()
-        layout.addLayout(left)
-        self.items = QListWidget()
+        sidebar = QWidget(self)
+        left = QVBoxLayout(sidebar)
+        left.setContentsMargins(0, 0, 0, 0)
+        layout.addWidget(sidebar)
+        sidebar.setHidden(create)
+        self.items = QListWidget(sidebar)
         self.items.setMinimumWidth(280)
         left.addWidget(self.items)
         buttons = QHBoxLayout()
         left.addLayout(buttons)
-        for label,slot in [("Neu",self.add),("Kopieren",self.copy),("Entfernen",self.remove)]:
+        for label,slot in [("Werkzeug erstellen",self.add),("Kopieren",self.copy),("Entfernen",self.remove)]:
             button = QPushButton(label)
             button.clicked.connect(slot)
             buttons.addWidget(button)
@@ -89,7 +92,7 @@ class ToolEditor(QDialog):
         cancel.clicked.connect(self.reject)
         actions.addWidget(cancel)
         actions.addStretch()
-        self.save = QPushButton("Bibliothek speichern",objectName="accent")
+        self.save = QPushButton("Erstellen" if create else "Werkzeuge speichern", objectName="accent")
         self.save.clicked.connect(self.commit)
         self.save.setDefault(True)
         actions.addWidget(self.save)
@@ -100,6 +103,10 @@ class ToolEditor(QDialog):
         self.name.textChanged.connect(self.edit)
         self.shape.currentIndexChanged.connect(self.edit)
         self.rebuild(0)
+        if create:
+            self.add()
+            self.name.selectAll()
+            self.name.setFocus()
 
     def rebuild(self,index):
         self.items.clear()

@@ -1,5 +1,4 @@
 """Passiver Monitor für die adaptergebundene VirtualBox-Aufnahme."""
-from pathlib import Path
 from struct import unpack_from
 from time import time_ns
 
@@ -71,7 +70,9 @@ class LiveCapture:
             self.position = self.serial_time = None
             self.device = address
         if req.setup == STATUS and len(packet.payload) == 24:
-            self.position = (packet.ns, unpack_from("<III", packet.payload))
+            self.position = (packet.ns, unpack_from("<iii", packet.payload),
+                             unpack_from("<H", packet.payload, 16)[0],
+                             bool(packet.payload[21] & 0x40))
         elif req.setup == SERIAL:
             self.serial_time = packet.ns if packet.payload.strip(b"\0 ") == b"5154" else None
 
@@ -84,16 +85,17 @@ class LivePanel(QWidget):
         self.travel = win.profile["vm"]["axes"]["travel_mm"]
         self.capture = None
         layout = QVBoxLayout(self)
-        self.source = QLabel()
-        self.status = QLabel()
+        layout.setContentsMargins(0, 0, 0, 0)
+        layout.setSpacing(6)
         self.coords = QLabel(objectName="coords")
-        self.coords.setWordWrap(True)
-        self.source.setWordWrap(True)
+        self.detail = QLabel(objectName="muted")
+        self.status = QLabel(objectName="muted")
         self.status.setWordWrap(True)
         self.reference = QCheckBox("Maschinenbezug bestätigt")
         self.reference.setToolTip("X-min / Y-max / Z-max für diese Sitzung bestätigen")
-        for widget in (self.source, self.status, self.coords, self.reference):
+        for widget in (self.coords, self.detail, self.status, self.reference):
             layout.addWidget(widget)
+        self.clear_values()
         self.timer = QTimer(self)
         self.timer.timeout.connect(self.refresh)
         self.timer.setInterval(250)
@@ -108,6 +110,10 @@ class LivePanel(QWidget):
         self.reference.setChecked(False)
         super().hideEvent(event)
 
+    def clear_values(self):
+        self.coords.setText("X        —\nY        —\nZ        —")
+        self.detail.setText("Vorschubfeld — · WTAST-IN —")
+
     def refresh(self):
         try:
             path = max(self.folder.glob("XP-*.pcapng"), default=None)
@@ -116,28 +122,31 @@ class LivePanel(QWidget):
             if self.capture is None or self.capture.path != path:
                 self.capture = LiveCapture(path)
                 self.reference.setChecked(False)
-            self.source.setText(path.name)
+            self.status.setToolTip(path.name)
             caught_up = self.capture.poll()
             now = time_ns()
             sample = self.capture.position
             if not caught_up or not sample or not 0 <= now - sample[0] <= 2_000_000_000:
                 self.status.setText("Keine frische Statusantwort · Steuerungszustand unbekannt")
-                self.coords.setText("X —     Y —     Z —")
+                self.clear_values()
                 self.reference.setChecked(False)
                 return
             serial = self.capture.serial_time
             identified = serial is not None and 0 <= now - serial <= 2_000_000_000
-            self.status.setText("XpertLINK antwortet · " + ("SF-C2 5154 gemeldet" if identified
-                                else "SF-C2-Einschaltzustand unbestätigt"))
             x, y, z = sample[1]
-            title = "Maschinenposition" if self.reference.isChecked() else "Position laut Profil · Bezug unbestätigt"
+            feed, probing = sample[2:]
             values = (x / 133.377792, self.travel[1] - y / 133.333328,
                       self.travel[2] - z / 133.333328)
-            position = "     ".join(f"{axis} {value:.3f} mm".replace(".", ",")
-                                    for axis, value in zip("XYZ", values))
-            self.coords.setText(f"{title}\n{position}")
+            self.coords.setText("\n".join(f"{axis}  {value:8.3f} mm".replace(".", ",")
+                                           for axis, value in zip("XYZ", values)))
+            contact = "gesetzt" if probing else "frei"
+            self.detail.setText(f"Vorschubfeld {feed} · WTAST-IN {contact}")
+            controller = "SF-C2 5154" if identified else "XpertLINK"
+            reference = "Maschinenkoordinaten" if self.reference.isChecked() else "Maschinenbezug unbestätigt"
+            self.status.setText(f"{controller} · {reference}")
         except (OSError, ValueError) as error:
             self.status.setText(str(error))
-            self.coords.clear()
+            self.clear_values()
+            self.status.setToolTip('')
             self.reference.setChecked(False)
             self.capture = None

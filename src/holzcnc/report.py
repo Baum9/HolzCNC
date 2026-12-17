@@ -42,7 +42,7 @@ def program_report(moves, profile):
     rows.append(f"Simulationszeit   {sum(m.seconds for m in moves):.2f} s")
     rows.append("Werkzeuge   " + (", ".join(f"T{n:02}" for n in sorted(
         {m.tool for m in moves if m.tool is not None})) or "keine Angabe"))
-    rows.extend(["", "Nur simulierte Stützpunkte, keine Kollisionsprüfung.",
+    rows.extend(["", "Bahnwerte aus der Simulation. Werkzeug, Halter und reale Aufspannung gesondert prüfen.",
                  "Keine Prüfung der realen Maschine oder ihrer Nullpunkte."])
     return "\n".join(rows)
 

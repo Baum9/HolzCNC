@@ -7,7 +7,7 @@ from functools import lru_cache
 from itertools import product
 from math import cos, pi, sin, sqrt
 
-from PySide6.QtCore import QPointF
+from PySide6.QtCore import QPointF, Qt
 from PySide6.QtGui import QColor, QPen, QPolygonF
 
 
@@ -16,6 +16,9 @@ ALUMINIUM = "#a9becb"
 STEEL = "#849caf"
 BLACK = "#303b47"
 RUBBER = "#222c35"
+
+STOCK_COLOR = "#a7784e"
+FIXTURE_COLOR = "#ca7854"
 
 
 def solid(faces, mesh, color):
@@ -73,7 +76,7 @@ def machine_parts(bounds, bed):
     for fraction in (.18, .38, .62, .82):
         x = x0 + fraction*(x1-x0)
         box(frame, x-10, left+22, bed-20, 20, width-44, 20, ALUMINIUM)
-        box(frame, x-4, left+25, bed, 8, width-50, .4, "#526b7d")
+        box(frame, x-4, left+25, bed-.4, 8, width-50, .4, "#526b7d")
         for y in (left+33, right-33):
             tube(frame, (x, y), bed+.5, bed+6, 4.5, BLACK, sides=8)
 
@@ -128,10 +131,47 @@ def parked_position(envelope, bed):
     return x0+.28*(x1-x0), (y0+y1)/2, max(bed+30, z1)
 
 
-def machine_bed(envelope, stock=None):
+def machine_bed(envelope, stock=None, *, support_rail_z=None):
+    if support_rail_z is not None:
+        return support_rail_z + envelope.bounds[2][0]
     if envelope.work_origin is None and stock is not None:
         return stock.top-stock.thickness
     return envelope.bounds[2][0]-12
+
+
+def draw_setup_bodies(painter, bodies, screen, camera):
+    faces = []
+    for body, color in bodies:
+        box(faces, body.x, body.y, body.top - body.thickness,
+            body.width, body.height, body.thickness, color)
+    draw_bodies(painter, faces, screen, camera)
+
+
+def draw_tool_setter(painter, position, base, screen, camera):
+    x, y, contact = position
+    base = min(base, contact - 1.)
+    height = contact - base
+    mount_end = base + .2 * height
+    neck_end = base + .8 * height
+    faces = []
+    box(faces, x - 12, y - 10, base, 24, 20, mount_end - base, '#a66f4c')
+    tube(faces, (x, y), mount_end, neck_end, 7, '#c59962')
+    tube(faces, (x, y), neck_end, contact, 5, '#ffc978')
+    draw_bodies(painter, faces, screen, camera)
+
+
+def draw_bodies(painter, faces, screen, camera):
+    layers = []
+    for points, color in faces:
+        alignment = sum(n * c for n, c in zip(normal(points), camera))
+        if alignment <= 1e-8:
+            continue
+        depth = sum(sum(a * b for a, b in zip(point, camera)) for point in points) / len(points)
+        layers.append((depth, points, QColor(color).darker(round(120 - 20 * alignment))))
+    for _, points, color in sorted(layers, key=lambda face: face[0]):
+        painter.setBrush(color)
+        painter.setPen(QPen(color.darker(125), 1))
+        painter.drawPolygon(QPolygonF([screen(point) for point in points]))
 
 
 def draw_machine(painter, envelope, bed, position, screen, camera, parts=(0, 1, 2, 3)):
@@ -157,6 +197,62 @@ def draw_machine(painter, envelope, bed, position, screen, camera, parts=(0, 1, 
         painter.setBrush(tone)
         painter.setPen(QPen(tone.darker(114), .65))
         painter.drawPolygon(polygon)
+
+
+def element_points(node):
+    x, y, z = node['offset']
+    return [(x + a, y + b, z + c) for a, b, c in node['points']]
+
+
+def draw_elements(painter, nodes, screen, selected=()):
+    painter.setBrush(Qt.NoBrush)
+    for node in nodes:
+        kind = node['kind']
+        points = [screen(point) for point in element_points(node)]
+        highlighted = node['id'] in selected
+        color = QColor('#59e4c2' if highlighted else '#91bdec')
+        painter.setPen(QPen(color, 2 if highlighted else 1))
+        if kind == 'line':
+            painter.drawLine(*points)
+        elif kind in ('image', 'surface'):
+            color.setAlpha(45)
+            painter.setBrush(color)
+            painter.drawPolygon(QPolygonF(points))
+            painter.setBrush(Qt.NoBrush)
+            if kind == 'surface' and highlighted:
+                painter.setPen(QPen(QColor('#ffc46d'), 2))
+                painter.drawEllipse(points[0], 4, 4)
+        else:
+            for a, b, c in zip(points[::3], points[1::3], points[2::3]):
+                painter.drawPolygon(QPolygonF([a, b, c]))
+
+
+def draw_position_marker(painter, point, text, color, *, active=False):
+    painter.setBrush(Qt.NoBrush)
+    painter.setPen(QPen(QColor(color), 2 if active else 1))
+    radius = 5 if active else 3
+    painter.drawEllipse(point, radius, radius)
+    if active:
+        painter.drawLine(point + QPointF(-8, 0), point + QPointF(8, 0))
+        painter.drawLine(point + QPointF(0, -8), point + QPointF(0, 8))
+    width = painter.fontMetrics().horizontalAdvance(text)
+    dx = 9 if point.x() + 9 + width < painter.viewport().right() else -9 - width
+    painter.drawText(point + QPointF(dx, -7), text)
+
+
+def draw_work_origins(painter, envelope, offsets, screen):
+    if envelope is None:
+        return
+    minimum = tuple(lower for lower, _ in envelope.bounds)
+    active = envelope.active_origin
+    for code, position in sorted(offsets.items()):
+        if code == active and position == envelope.work_origin:
+            continue
+        point = tuple(value + lower for value, lower in zip(position, minimum))
+        draw_position_marker(painter, screen(point), code, '#9aaec3')
+    if envelope.work_origin is not None:
+        draw_position_marker(painter, screen((0., 0., 0.)), active or 'Projekt-Nullpunkt',
+                             '#5ce1c3', active=True)
 
 
 def draw_reference(painter, envelope, screen):

@@ -12,7 +12,8 @@ from .organizer import validate, children
 
 
 def signature(element):
-    value = {key: element[key] for key in ('kind', 'points', 'offset')}
+    geometry = 'size' if element['kind'] == 'stock' else 'points'
+    value = {key: element[key] for key in ('kind', geometry, 'offset')}
     if element['kind'] == 'image':
         value.update(shape=element['shape'], pixels=element['pixels'])
     return hashlib.sha256(json.dumps(value, sort_keys=True, separators=(',', ':'),
@@ -37,6 +38,18 @@ def job_state(job, nodes):
     return 'ready' if combined_signature([by_id[key] for key in ids]) == job.element_signature else 'stale'
 
 
+def rebuild_element_job(job, nodes):
+    from .tools import from_source
+    by_id = {node['id']: node for node in children(nodes)}
+    ids = references(job)
+    if not ids or any(key not in by_id for key in ids):
+        raise ValueError(f'{job.name} · Referenziertes Element fehlt.')
+    tool = from_source(job.source)
+    if tool is None or job.parameters is None:
+        raise ValueError(f'{job.name} · Werkzeug und Einstellungen im Bearbeitungsdialog bestätigen.')
+    return element_job([by_id[key] for key in ids], tool, job.parameters, job.name)
+
+
 def asset_data(element):
     if element['kind'] == 'image':
         return image_data(element)
@@ -48,9 +61,25 @@ def element_job(elements, tool, settings, name):
 
     if not elements or not name.strip():
         raise ValueError('Elemente und Jobnamen angeben.')
+    if 'stock_operation' in settings:
+        from .organizer import stock_from_element
+        from .stock_cam import stock_paths
+        if [node['kind'] for node in elements] != ['model', 'stock']:
+            raise ValueError('Modellbearbeitung benötigt ein Fertigteil und ein Rohteil.')
+        model, blank = elements
+        stock = stock_from_element(blank)
+        paths = stock_paths(model, stock, tool, settings)
+        local = dict(settings, x=0., y=0., z=stock.top, entry=0)
+        source = generate(paths, tool, settings['stock_operation'] == 'finish', local)
+        return Job(name, 'element', source=source, settings=local, element_id=model['id'],
+                   element_ids=[model['id'], blank['id']], element_signature=combined_signature(elements),
+                   parameters=dict(settings))
     kinds = {element['kind'] for element in elements}
     if not (kinds <= {'line', 'surface'} or kinds in ({'image'}, {'model'})):
         raise ValueError('Linien und Flächen können zusammen bearbeitet werden. Bilder und 3D-Modelle brauchen jeweils eigene Jobs.')
+    if settings.get('draw') and (not kinds <= {'line', 'surface'} or settings['depth'] != 0
+                                 or settings['entry'] != 0 or settings['rpm'] != 0):
+        raise ValueError('Zeichenjobs brauchen XY-Geometrie, senkrechte Anfahrt und ausgeschaltete Spindel.')
     blocks = []
     top = 0.
     for element in elements:

@@ -327,3 +327,97 @@ Von 106.502 Frames erfüllen 20.783 die Auswahl Gerät 2, EP 0x80, erfolgreicher
 - Die letzte beobachtete Positionsänderung endet um 21:20:34,002 Uhr Ortszeit bei Originalframe 197812 mit (6.669, 34.399, 1.333); danach bleibt die Position bis zum Ausschnittende gleich. Die 7.347 unterschiedlichen aufeinanderfolgenden Positionsstichproben schließen den Anfangswert ein.
 
 Ein Vergleich der gesamten Bahn mit Sollkonturen ist weiterhin offen: Das tatsächlich in XpertMILL geöffnete Projekt ist nicht eindeutig identifiziert, und eine verlässliche Sollbahn mit Nullpunkt und Ebeneneinstellungen liegt nicht vor. Die angezeigte XY-Linie ist daher eine Rekonstruktion aus Statuswerten, kein Nachweis der realen Werkzeugbahn oder von Schrittverlustfreiheit.
+
+## 16.12.2026 · Werkzeugdatenbank, Werkzeugtest und Nullpunkt laut Handbuch
+
+Quelle: lokal bereitgestelltes XpertMILL-Handbuch Version 1.0 unter `%USERPROFILE%\Documents\ChatGPT\Holz CNC Postprozessor\Dokumentation\PDFs\XpertMILL Handbuch.pdf - Step four.pdf`. Die installierte Software wurde in älteren Befunden als XpertMILL LT 2.00.4 Build 134 dokumentiert; Versionsunterschied berücksichtigen.
+
+- **Werkzeug aufnehmen:** gedruckte Handbuchseiten 106–109 (PDF 109–112): vorhandenes Werkzeug des passenden Typs auswählen, Werte ändern und über **Neuer Fräser** als neuen Datensatz speichern. **Übernehmen** ändert das bestehende Werkzeug. Werkzeugdatenbank und Werkzeugsatz sind getrennte Funktionen.
+- **Werkzeugwechselkorrektur:** gedruckte Seite 111 (PDF 114): Bei Auswahl des neuen Werkzeugs korrigiert XpertMILL den Nullpunkt durch Vermessen des aktuellen und des neuen Werkzeugs. Dies dokumentiert keine bestimmte ISO-Kompensation wie G43/H.
+- **Werkzeugtestschalter:** gedruckte Seiten 134–136 (PDF 137–139): aktivieren, X/Y-Position, Z-Senkgeschwindigkeit, Eingang und Schaltertyp definieren. Testschalterposition über die Istposition übernehmen. Bei eingespanntem Werkzeug startet **Antasten** die Messung. Nach erfolgreicher Messung fährt Z laut Handbuch zur Werkzeugwechselposition.
+- **Z-Nullpunkt:** Abstand H zwischen Werkzeugtestschalter und gewünschtem Werkstück-Z-Nullpunkt über die Istposition ermitteln. Die Funktion **Nullpunkt-Z über Werkzeugtestschalter ermitteln** nutzt den gespeicherten Wert WKZ-TEST – Z-NP (H). Nullpunktdialog: gedruckte Seite 113 (PDF 116). Materialunterseite ist eine eigene Option (S. 66/PDF 69).
+- **Antastverhalten:** Handbuch nennt Sofortstop als genau bis ca. 200 mm/min und Bremsrampe für höhere Geschwindigkeiten als ungenau. Keine Messung an der vorhandenen Maschine.
+
+**Abgleich mit dem bekannten XP-Befund:** M06 dokumentiert Werkzeugtest und automatische Z-Nullpunktermittlung als ausgeschaltet; kein Eingang war ausgewählt, H war 0,000 mm. Der Stand M01 enthält P7100=0 für Werkstückvermessung; P7200 für Werkzeugvermessung fehlt in den geprüften Dateien. Das beweist weder Tastererkennung noch Anschlussbelegung. Der Nutzer meldet am 16.12.2026 einen Stift in der Spindel und eine Platte aufgespannt. Maße des Stifts, Funktion/Elektrik der Platte, Eingang, Schaltertyp, H-Abstand und Werkzeugwechselposition sind offen. Keine neue Datenbankaufnahme oder Messung in dieser Sitzung.
+
+Vollständige Handbuchschritte und Prüfpunkte: `%USERPROFILE%\Documents\ChatGPT\Holz CNC Postprozessor\Dokumentation\Werkzeugtest.md`. Vor Simulatorabbildung zuerst den Unterschied zwischen Werkzeugdatenbankeintrag, stationärem Werkzeugtestschalter und Werkstück-Z-Nullpunkt abbilden.
+## 16.12.2026 · M06 Werkzeugtestkonfiguration vor der Messung
+
+Quelle: vom Nutzer übermittelter Screenshot „Maschinentreiber: Basic 540 → Werkzeugtestkonfiguration“. Der Screenshot dokumentiert die Parametrierung, nicht eine ausgeführte Messung.
+
+| Feld | Screenshot |
+|---|---|
+| Werkzeugtest aktivieren | an |
+| Werkzeugschalterposition X/Y | 3,44 / 307,90 mm |
+| Positionieren bis Z-Pos | 50,00 mm |
+| Z senken WKZ-TEST | 300 mm/min |
+| Eingang für Werkzeugtestschalter | E1–E8 keiner sichtbar ausgewählt; Auswahlfelder erscheinen ausgegraut |
+| Schaltertyp | Öffner ausgewählt |
+| Antastverhalten | Sofortstop bei Kontakt ausgewählt |
+| Z-Nullpunkt automatisch ermitteln | aus |
+| Untere Auswahl über Werkzeugtestschalter / Messplatte / Nivellierstift | keine Auswahl sichtbar; Felder ausgegraut |
+| Z-Absenken der automatischen Z-Nullpunktermittlung | 200 mm/min, ausgegraut |
+| Abstand H | 0,000 mm |
+| Abstand ermitteln | Schaltfläche ausgegraut |
+
+**Abgleich mit Handbuch:** Es ist ein Widerspruch zwischen eingestelltem Antastvorschub und der Genauigkeitsbeschreibung zu klären: Das Handbuch nennt Sofortstop bei Kontakt bis etwa 200 mm/min als genau; der gezeigte Werkzeugtest steht auf 300 mm/min. Keine Einstellung geändert und keine Antastung ausgeführt. „Werkzeugtest aktivieren“ bedeutet nicht, dass der Eingang elektrisch erkannt wurde. H=0 und die deaktivierte automatische Z-Ermittlung belegen noch keine gespeicherte Werkzeuglänge oder Werkstückhöhe.
+
+## 16.12.2026 · USB-Aufnahmevorprüfung zum Werkzeugtest
+
+Der Aufnahme- und Auswerteweg ist in [XpertLINK.md](XpertLINK.md) und im lokalen Skript `XpertLINK-Aufnahme.ps1` dokumentiert. Das Skript prüft ohne `-Aufnehmen` nur VM und Geräteverfügbarkeit; `-Aufnehmen` ordnet den XpertLINK der VM zu und schreibt eine PCAPNG-Datei. Danach werden Leerlauf, einzelner Bedienvorgang, Zeitpunkte und Dialoganzeigen gemeinsam dokumentiert; die PCAPNG wird offline über **Maschine → XpertLINK · Offline-Analyse** ausgewertet.
+
+Read-only-Vorprüfung mit VBoxManage am 16.12.2026:
+
+- VM `STEP-FOUR Windows XP 32 Bit`: `VMState="poweroff"`.
+- Host listet Step-Four XpertLink 03EB:0921, `Current State: Unavailable`.
+- Keine USB-Aufnahme gestartet; keine Daten über den Werkzeugtest erfasst.
+- Das Skript ließ sich in der aktuellen PowerShell-Umgebung wegen der Ausführungsrichtlinie nicht aufrufen. Der Gerätestatus wurde deshalb direkt über die read-only VBoxManage-Abfrage ermittelt. Es wurde keine Ausführungsrichtlinie geändert.
+
+**Folge:** Eine USB-Aufzeichnung kann erst beginnen, wenn die VM läuft und VirtualBox den einzelnen XpertLINK als `Available` meldet. Kein USB-Gerät gewaltsam lösen oder zuweisen, solange die Ursache von `Unavailable` offen ist. Der Screenshot allein enthält keine Messung oder USB-Antwort.
+## 16.12.2026 · Aktualisierung M06 nach Änderung des Vorschubs
+
+Quelle: zweiter Nutzerscreenshot derselben Werkzeugtestkonfiguration und Nutzerangabe „150 mm/min eingestellt und gespeichert; CNC steht am Referenzpunkt“.
+
+Die vorher dokumentierten 300 mm/min sind ein früherer Stand und werden vom späteren Screenshot mit **150 mm/min** abgelöst. „Werkzeugtest aktivieren“ ist angehakt, **Öffner** und **Sofortstop bei Kontakt** sind gewählt. Die E1–E8-Auswahl erscheint weiterhin ausgegraut, ohne sichtbaren Eingang. Automatische Z-Nullpunktermittlung ist aus; keine Auswahl Werkzeugtestschalter/Messplatte/Nivellierstift; H=0,000 mm; **Abstand ermitteln** ausgegraut. Damit ist der Vorschub angepasst, ein messbereiter/erkannter Taster aber weiterhin nicht belegt.
+
+Der Nutzer meldet die CNC am Referenzpunkt. Das ersetzt keine Prüfung des Werkzeugtest-Eingangs und belegt weder die sichere Werkzeugwechselposition noch den vorgesehenen Z-Rückweg. Keine Messung oder Bewegung in dieser Sitzung ausgelöst. Nächster Schritt vor **Antasten**: real verdrahteten E-Eingang sowie Öffnerkontakt am Eingangsstatus bestätigen und klären, warum die Eingangswahl in der gezeigten Ansicht deaktiviert ist.
+## 16.12.2026 · Laufender Werkzeugversuch – Status vor Start
+
+Der Nutzer stellt klar, dass er die CNC selbst bedient; der Assistent soll die Softwaremessung und USB-Auswertung übernehmen. Nutzerangabe zur aktuellen Maschinenposition: X0 / Y0 / Z60. In `XpertLINK-Daten` liegt keine neue PCAPNG-Datei aus diesem Versuch; die jüngste gefundene Aufnahme ist `XP-20261215-204115-422.pcapng` vom Vortag.
+
+Statusabgleich ist widersprüchlich: VirtualBox-Fenster trägt den Titel `STEP-FOUR Windows XP 32 Bit [wird ausgeführt]` und meldet im USB-Status ein angeschlossenes Gerät; die VBoxManage-Abfrage meldet beide registrierten XP-VMs `poweroff`. Der XpertLink 03EB:0921 wird auf dem Host als `Unavailable` gemeldet. Eine laufende USB-Aufnahme ist nicht sichtbar; der Statusindikator zeigte „Aufnahme gestoppt“. Deshalb keine USB-Zuordnung getrennt und keine Messung über die Software ausgelöst. Für eine neue PCAPNG-Aufnahme muss der XpertLink frei und die tatsächliche VM-Laufzeit verifiziert sein.
+
+## 17.12.2026 · Werkstücknullpunkt beim Wiederöffnen zweier S4M-Dateien
+
+Quelle sind die Nutzerangabe zum Wiederöffnen, zwei Screenshots des Dialogs „Nullpunkt setzen“ und der Vergleich von A.s4m und B.s4m in XpertMILL-Rueckgabe. Die Zuordnung der Screenshots folgt der Reihenfolge A, B und den passenden Rohwerten. Beide Dateien tragen die Kennung S4WMF V2.5/V2R0.
+
+| Achse | Position A (abs, mm) | Position B (abs, mm) | B − A (mm) | NPGH-Rohwert A → B |
+|---|---:|---:|---:|---:|
+| X | 226,192 | 221,191 | −5,001 | 30169 → 29502 |
+| Y | 141,945 | 151,942 | +9,997 | 18926 → 20259 |
+| Z | 15,772 | 12,772 | −3,000 | 2103 → 1703 |
+
+Die angezeigte Istposition beträgt in beiden Bildern X 0,000 / Y 307,995 / Z 69,997 mm. Für dieses Dateipaar stellt XpertMILL die unterschiedlichen XYZ-Nullpunkte wieder her. Bei der vom Nutzer als X +5 mm beschriebenen Änderung sinken sowohl der gespeicherte X-Rohwert als auch die absolute X-Position im Dialog. Wie die Eingaberichtung auf absolute Koordinaten abzubilden ist, bleibt für einen HolzCNC-Export zu klären. Der Versuch verwendet zwei von XpertMILL geschriebene Dateien.
+
+### Gegenprobe mit einzeln ersetztem X-Feld
+
+C_NUR_X.S4M ist eine Kopie von A mit dem ersten 32-Bit-Rohwert des NPGH-Datensatzes aus B. Zwei Bytes unterscheiden sich von A. Der Nutzerscreenshot vom 17.12.2026 zeigt im Dialog „Nullpunkt setzen“ unter „Position“ (abs) X 221,191, Y 141,945 und Z 15,772 mm. Das entspricht auf allen drei Achsen der Vorhersage. Damit ist die gezielte Übernahme des extern geänderten X-Feldes für diese Vorlage bestätigt. Für D_NUR_Y.S4M und E_NUR_Z.S4M wurde jeweils nur das entsprechende Feld aus B übernommen. Die Anzeige in XpertMILL steht für beide noch aus.
+
+### Gegenproben mit einzeln ersetztem Y- und Z-Feld
+
+Die beiden folgenden Nutzerscreenshots vom 17.12.2026 zeigen in der vereinbarten Reihenfolge die rechte Spalte „Position“ (abs) des Dialogs „Nullpunkt setzen“. Die Dateinamen sind im Dialog selbst nicht sichtbar.
+
+| Probe | X (mm) | Y (mm) | Z (mm) |
+|---|---:|---:|---:|
+| D_NUR_Y.S4M | 226,192 | 151,942 | 15,772 |
+| E_NUR_Z.S4M | 226,192 | 141,945 | 12,772 |
+
+Beide Anzeigen entsprechen auf 0,001 mm den vorher notierten Sollanzeigen. Zusammen mit C ist für die untersuchte Vorlage S4WMF V2.5/V2R0 belegt, dass die drei aufeinanderfolgenden 32-Bit-Felder ab NPGH + 8 jeweils die absolute Nullpunktanzeige X, Y und Z bestimmen. Verwendet wurden vorhandene Rohwerte aus A und B. Die Umrechnung frei vorgegebener Millimeterwerte und deren Rundung wurden in diesen drei Versuchen nicht getestet.
+
+### F_XYZ_MM.S4M · Vorhersage vor dem Öffnen
+
+Offline-Testdatei in XpertMILL-Import, aufgebaut auf A.s4m. Frei gewählte absolute Sollkoordinaten X 123,456 / Y 87,654 / Z 14,321 mm. Je Achse Sollwert mal angenommener Profilfaktor (133,377792 / 133,333328 / 133,333328 pro mm), gerundet auf die nächstliegende ganze Zahl. Eingesetzte Rohwerte 16466 / 11687 / 1909. Zurückgerechnet 123,453836 / 87,652504 / 14,317501 mm. Bei Rundung auf drei Nachkommastellen wird 123,454 / 87,653 / 14,318 mm erwartet. Y und Z liegen sehr nahe an der Rundungsgrenze. Abweichungen der letzten Stelle für die Auswertung exakt notieren. Datei zurückgelesen und alle Bytes außerhalb der drei NPGH-Felder mit A verglichen. Prüfung im Dialog noch offen.
+
+### F_XYZ_MM.S4M · Beobachtung im Nullpunktdialog
+
+Der Nutzerscreenshot zeigt unter „Position“ (abs) X 123,454 / Y 87,652 / Z 14,317 mm. Gegenüber der vorab gerundeten Anzeige beträgt die Differenz 0,000 / −0,001 / −0,001 mm. Gegenüber den gewählten Millimeter-Sollwerten beträgt sie −0,002 / −0,002 / −0,004 mm. Die angezeigte Istposition ist X 0,000 / Y 307,995 / Z 69,997 mm. Damit ist die Übernahme dreier neu berechneter Rohwerte für diese Vorlage im Offline-Dialog bestätigt. Bei Y und Z liegt die Anzeige an der unteren benachbarten Tausendstelstelle. Die genaue interne Skalierung und Rundungsregel lässt sich aus dieser Probe nicht eindeutig bestimmen. Die Differenzen beschreiben Softwareanzeigen, keine mechanische Messung.

@@ -50,8 +50,11 @@ def generate(paths,tool,corrected,settings):
     feed,plunge = settings["feed"],settings["plunge"]
     clearance = max(0,z0)+settings["clearance"]
     lines = ["; HolzCNC - nur Simulation / "+("3D-Radiuskorrektur" if corrected else "ohne Korrektur"),
-             tool.snapshot(),"G21 G90 G17",f"T{tool.number} M6",f"G0 Z{clearance:.4f}",
-             f"S{settings['rpm']} M3"]
+             tool.snapshot(),"G21 G90 G17",f"T{tool.number} M6"]
+    if settings.get("draw"):
+        lines.extend(["M5", f"G0 Z{clearance:.4f}"])
+    else:
+        lines.extend([f"G0 Z{clearance:.4f}", f"S{settings['rpm']} M3"])
     def move(pt,f):
         x,y,z = pt
         return f"G1 X{x+x0:.4f} Y{y+y0:.4f} Z{z+z0:.4f} F{f}"
@@ -121,7 +124,7 @@ def assemble(jobs):
         raise ValueError("Noch keine Jobs vorhanden.")
     tools = {}
     clearance = max([.1]+[max(0,j.settings["z"])+j.settings["clearance"]
-                            for j in jobs if j.kind in ("model","image","element")]+[5. for j in jobs if j.kind=="nc"])
+                            for j in jobs if j.kind in ("model","image","element","plate")]+[5. for j in jobs if j.kind=="nc"])
     lines = ["; HolzCNC - Jobplan / nur Simulation"]
     for i,job in enumerate(jobs,1):
         if not isinstance(job.name,str) or not job.name.strip() or not job.name.isprintable():
@@ -142,7 +145,7 @@ def assemble(jobs):
                     tools[tool.number] = tool
                     lines.append(line)
             lines.extend(nc_block(job.source,clearance))
-        elif job.kind in ("model","image","element"):
+        elif job.kind in ("model","image","element","plate"):
             tool = from_source(job.source)
             if tool is None or not job.source.endswith("\nM30"):
                 raise ValueError("Ungültige Bearbeitung")
